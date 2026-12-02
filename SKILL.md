@@ -20,8 +20,8 @@ When a user's claim has 2–3 plausible readings (e.g., strict universal vs. exc
 - If status is `INCONSISTENT_PREMISES`, report the exact conflicting premise IDs from `unsat_core`. Do **not** evaluate the conclusion—contradictory premises prove anything vacuously.
 - If `forced_singleton_sorts` is non-empty, warn the user that the premises collapse an entity sort to a 1-element universe, which can make universal claims trivially true.
 
-### 2b. A Conclusion That Needs No Premises (@@BT@@TRIVIAL_CONCLUSION@@BT@@)
-Before reporting success, check whether the conclusion follows from the declarations alone -- `declarations` plus `(assert (not conclusion))`, with no premises in scope. If that is `UNSAT`, the status is `TRIVIAL_CONCLUSION@@BT@@: the premises did no work, so the check says nothing about the argument. Report that, not "verified".
+### 2b. A Conclusion That Needs No Premises (`TRIVIAL_CONCLUSION`)
+Before reporting success, check whether the conclusion follows from the declarations alone -- `declarations` plus `(assert (not conclusion))`, with no premises in scope. If that is `UNSAT`, the status is `TRIVIAL_CONCLUSION`: the premises did no work, so the check says nothing about the argument. Report that, not "verified".
 
 ### 2c. Candidate Assumptions Get a Four-State Triage
 When you offer candidate hidden premises (`candidate_assumptions`), each one is classified:
@@ -79,14 +79,14 @@ Compare mode also returns a `pairs` array. For a pair where one reading has a co
 If the readings disagree, the headline is "the reading decides the answer", not "invalid". One question with a concrete case attached beats three abstract objections.
 
 When reporting a candidate premise, use the four-state vocabulary:
-@@BT@@SUFFICIENT@@BT@@, @@BT@@UNNECESSARY@@BT@@, @@BT@@INSUFFICIENT_ALONE@@BT@@, and
-@@BT@@CONTRADICTS_PREMISES@@BT@@ -- the last one matters most, because an assumption
+`SUFFICIENT`, `UNNECESSARY`, `INSUFFICIENT_ALONE`, and
+`CONTRADICTS_PREMISES` -- the last one matters most, because an assumption
 that contradicts the stated premises would "prove" anything, and must never
 be presented as a fix.
 
 When one reading yields a counterexample and another rules it out, report the
 premise that does the ruling ("the counterexample system3 breaks R2, and R1
-rules it out specifically via premise p2"). Always carry @@BT@@bound_k@@BT@@ -- the
+rules it out specifically via premise p2"). Always carry `bound_k` -- the
 universe size that was actually checked.
 
 Four extra checks the reporting layer makes:

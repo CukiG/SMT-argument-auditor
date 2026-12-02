@@ -189,35 +189,107 @@ def _assumption_triage(
     return triage
 
 
+def _is_concrete_value(text: str) -> bool:
+    """Is this SMT-LIB text a concrete literal rather than a model value?"""
+    if text in ("true", "false"):
+        return True
+    if text.startswith("(- "):  # negative numeral
+        return True
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
+
+
 def _countermodel_assertions(model: Any) -> tuple[list[str], bool]:
     """SMT-LIB2 assertions pinning a countermodel, plus whether it was fully pinned.
 
-    Constants are pinned directly; a function over a finite sort is pinned on
-    that sort's universe.  A function over an infinite sort is not fully
-    determined by the model, so the countermodel is reported as partially
-    pinned and cross-reading attribution declines to guess.
+    Constants are pinned directly.  A function is pinned with the model's own
+    interpretation -- the finite list of cases where it differs from its
+    default, wrapped in an ite -- which is faithful for functions over
+    infinite sorts too, where enumerating a universe is impossible.
+
+    Model values (z3's internal witness names for uninterpreted sorts) are
+    re-declared as fresh constants of the right sort and kept pairwise
+    distinct, so the pinned world really is the countermodel.  Anything that
+    cannot be pinned faithfully makes the countermodel only partially pinned,
+    and cross-reading attribution then declines to guess.
+
+    Declarations come before assertions, as SMT-LIB2 requires.
     """
-    out: list[str] = []
+    decls: list[str] = []
+    asserts: list[str] = []
+    witnesses: dict[str, list[str]] = {}
     fully = True
+
+    def value_text(expr: Any) -> str:
+        """SMT-LIB text for a value, collecting model values as witnesses."""
+        text = expr.sexpr()
+        if _is_concrete_value(text):
+            return text
+        sort_name = expr.sort().name()
+        tokens = witnesses.setdefault(sort_name, [])
+        if text not in tokens:
+            tokens.append(text)
+        return text
+
     for decl in model.decls():
         name = decl.name()
         if name.startswith("__track_") or name.startswith("__nt_"):
             continue
         if decl.arity() == 0:
-            out.append(f"(= {name} {model[decl].sexpr()})")
+            try:
+                value = model[decl]
+            except Exception:
+                fully = False
+                continue
+            asserts.append(f"(assert (= {name} {value_text(value)}))")
             continue
-        dom = decl.domain(0)
         try:
-            universe = list(model.get_universe(dom))
-        except z3.Z3Exception:
-            universe = []
-        if not universe:
+            entries = model[decl].as_list()
+        except Exception:
+            entries = []
+        if not entries:
             fully = False
             continue
-        for elem in universe:
-            val = model.eval(decl(elem))
-            out.append(f"(= ({name} {elem}) {val.sexpr()})")
-    return out, fully
+        default = None
+        cases: list[tuple[list[Any], Any]] = []
+        for entry in entries:
+            args = list(entry[:-1])
+            val = entry[-1]
+            if args:
+                cases.append((args, val))
+            else:
+                default = val
+        if default is None:
+            fully = False
+            continue
+        binders: list[str] = []
+        binder_decl: list[str] = []
+        for k in range(decl.arity()):
+            var = f"__cm_{k}"
+            binders.append(var)
+            binder_decl.append(f"({var} {decl.domain(k).name()})")
+        body = value_text(default)
+        for args, val in reversed(cases):
+            conds = [
+                f"(= {var} {value_text(arg)})" for var, arg in zip(binders, args)
+            ]
+            cond = conds[0] if len(conds) == 1 else "(and %s)" % " ".join(conds)
+            body = f"(ite {cond} {value_text(val)} {body})"
+        asserts.append(
+            f"(assert (forall ({' '.join(binder_decl)}) "
+            f"(= ({name} {' '.join(binders)}) {body})))"
+        )
+
+    for sort_name, tokens in witnesses.items():
+        for token in tokens:
+            decls.append(f"(declare-const {token} {sort_name})")
+        if len(tokens) > 1:
+            asserts.append("(assert (distinct %s))" % " ".join(tokens))
+
+    return decls + asserts, fully
 
 
 def _premise_excluded_by_countermodel(
@@ -244,7 +316,7 @@ def _premise_excluded_by_countermodel(
         return None
     solver = z3.Solver(ctx=ctx)
     solver.set("timeout", 2000)
-    solver.add(parsed[0])
+    solver.add(*parsed)
     status = solver.check()
     if status == z3.unsat:
         return True
@@ -482,33 +554,6 @@ def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
             result["countermodel_assertions"] = cm_assertions
             result["countermodel_fully_pinned"] = True
         return result
-        used_premises = [
-            track_to_id[str(t)] for t in solver.unsat_core() if str(t) in track_to_id
-        ]
-        solver.pop()
-        result.update(
-            {
-                "status": "VALID",
-                "minimal_sufficient_premises": used_premises,
-                "unused_premises": [
-                    str(p.get("id"))
-                    for p in premises
-                    if str(p.get("id")) not in used_premises
-                ],
-            }
-        )
-        return result
-
-    if entail_status == z3.sat:
-        countermodel = _serialize_model(solver.model())
-        solver.pop()
-        result.update(
-            {
-                "status": "INVALID_COUNTEREXAMPLE",
-                "countermodel": countermodel,
-            }
-        )
-        return result
 
     reason = solver.reason_unknown()
     solver.pop()
@@ -686,7 +731,7 @@ def run_self_test() -> dict[str, Any]:
     )
     t5_valid = audit_claim(
         {
-            "declarations": "(declare-const flag Bool)",
+            "declarations": "(declare-const flag Bool) (declare-const other Bool)",
             "premises": [{"id": "p1_rule", "smt": "(= flag true)"}],
             "conclusion": {"id": "c_flag", "smt": "(= flag true)"},
             "candidate_assumptions": [{"id": "a_extra", "smt": "(= other true)"}],
@@ -724,6 +769,32 @@ def run_self_test() -> dict[str, Any]:
         if p.get("ruling_premise")
     ]
 
+    # Test 6b: the same attribution over an uninterpreted sort, where the
+    # countermodel contains a model value that has to be re-declared.
+    t6b = compare_interpretations(
+        {
+            "interpretations": [
+                {
+                    "label": "x_is_A",
+                    "declarations": "(declare-sort S 0) (declare-fun A (S) Bool) (declare-const x S)",
+                    "premises": [{"id": "p1_obs", "smt": "(A x)"}],
+                    "conclusion": {"id": "c_not_A_x", "smt": "(not (A x))"},
+                },
+                {
+                    "label": "x_is_not_A",
+                    "declarations": "(declare-sort S 0) (declare-fun A (S) Bool) (declare-const x S)",
+                    "premises": [{"id": "p2_obs", "smt": "(not (A x))"}],
+                    "conclusion": {"id": "c_not_A_x", "smt": "(not (A x))"},
+                },
+            ]
+        }
+    )
+    t6b_ruling = [
+        p.get("ruling_premise")
+        for p in (t6b.get("pairs") or [])
+        if p.get("ruling_premise")
+    ]
+
     passed = (
         t1["status"] == "INCONSISTENT_PREMISES"
         and set(t1["unsat_core"]) == {"p1_all_A_are_B", "p2_x_is_A", "p3_x_not_B"}
@@ -737,6 +808,7 @@ def run_self_test() -> dict[str, Any]:
         and "CONTRADICTS_PREMISES" in t5_states
         and "UNNECESSARY" in t5_valid_states
         and "p2_rule" in t6_ruling
+        and "p2_obs" in t6b_ruling
     )
 
     return {
@@ -747,6 +819,7 @@ def run_self_test() -> dict[str, Any]:
         "test_4_trivial_conclusion": t4,
         "test_5_assumption_triage": {"invalid_reading": t5_invalid, "valid_reading": t5_valid},
         "test_6_countermodel_attribution": t6,
+        "test_6b_countermodel_attribution_uninterpreted_sort": t6b,
     }
 
 
