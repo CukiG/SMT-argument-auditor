@@ -115,7 +115,9 @@ What it adds on top of the Z3 script:
 |---|---|
 | premise-ledger reporting | states each premise in the user's own words, lists the assumptions the formalisation had to add, and marks redundant premises |
 | minimum sufficient premise set | the premises that actually carry the conclusion, so "this holds because of p2" is visible rather than inferred |
-| assumption triage | tests candidate hidden premises: which is sufficient, which is superfluous, which is not enough on its own |
+| assumption triage | tests candidate hidden premises in four states: sufficient, unnecessary, insufficient alone, and **CONTRADICTS_PREMISES** -- the guard that stops an invalid argument from being "fixed" by smuggling in a contradiction |
+| countermodel-anchored diff | when one reading has a counterexample and another rules it out, names the premise that does the ruling: "the counterexample system3 breaks R2, and R1 rules it out specifically via premise p2" |
+| @@BT@@bound_k@@BT@@ in every payload | the exact ceiling that was checked, so a downstream model cannot read a bounded result as a proof |
 | cross-reading gap attribution | when rival readings disagree, names the premise one reading has and the other lacks |
 | witness extraction | the element that breaks the conclusion, called out by name |
 | bounded verdict names | never "valid" or "contradictory": "no counterexample in models of size <= k" and "no model of size k" say exactly what was shown |

@@ -44,6 +44,12 @@ def render(result: Dict) -> str:
                 )
             out.append("")
     for pair in result["pairs"]:
+        if pair.get("countermodel_note"):
+            any_case = True
+            out.append("**%s vs %s -- which premise rules the counterexample out.**" % (pair["a"], pair["b"]))
+            out.append("")
+            out.append(pair["countermodel_note"][0].upper() + pair["countermodel_note"][1:] + ".")
+            out.append("")
         if pair["status"] == "gap":
             any_case = True
             out.append(

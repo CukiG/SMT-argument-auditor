@@ -363,6 +363,56 @@ def _size_declared(value):
     return False
 
 
+def _complete_model(enc, model, clauses, nvars):
+    """Give every undecided ground atom a value, so the countermodel is total.
+
+    A DPLL model leaves atoms the solver never needed to decide.  Absent from
+    the model, they are free -- but a free atom read as 'false' is a choice,
+    not a fact.  So fix them explicitly (all false first: that is the
+    minimal, most informative completion) and keep only a completion the
+    solver confirms is still satisfiable.
+    """
+    undecided = [v for v in sorted(enc.atom_info.keys()) if v not in model]
+    if not undecided:
+        return model
+    st, m2 = Solver(clauses, nvars).solve(extra_clauses=[[-v] for v in undecided])
+    if st == "sat":
+        return m2
+    return model
+
+
+def _interp_from_json(countermodel, predicates):
+    """Rebuild an interpretation from the JSON-friendly countermodel record."""
+    interp = {}
+    for pred, facts in countermodel.items():
+        arity = len(predicates.get(pred, []))
+        if arity == 1:
+            interp[pred] = set(facts)
+        elif arity == 2:
+            interp[pred] = set(tuple(f) for f in facts)
+    return interp
+
+
+def _predicates_used(node, acc=None):
+    """Every predicate name appearing in a formula AST."""
+    if acc is None:
+        acc = set()
+    k = node.get("k")
+    if k == "atom":
+        acc.add(node.get("pred"))
+    elif k in ("and", "or"):
+        for f in node.get("fs", []):
+            _predicates_used(f, acc)
+    elif k == "not":
+        _predicates_used(node["f"], acc)
+    elif k in ("implies", "iff"):
+        _predicates_used(node["a"], acc)
+        _predicates_used(node["b"], acc)
+    elif k in ("all", "exists"):
+        _predicates_used(node["f"], acc)
+    return acc
+
+
 def audit(spec, minimize=True):
     """Audit competing formalisations of one natural-language claim."""
     raw_sorts = spec.get("sorts") or {}
@@ -401,6 +451,8 @@ def audit(spec, minimize=True):
             "witness": [],
             "universe_note": "",
             "min_universe": None,
+            "bound_k": base_size,
+            "countermodel": {},
             "model": {},
             "min_sufficient": [],
             "redundant": [],
@@ -420,6 +472,7 @@ def audit(spec, minimize=True):
                     {
                         "id": p.get("id", "p?"),
                         "text": p.get("text", ""),
+                        "formula": p.get("formula") or {},
                         "clauses": list(enc.clauses[start:]),
                     }
                 )
@@ -503,9 +556,15 @@ def audit(spec, minimize=True):
                 if minimize:
                     model = _minimize([enc], prem_clauses + neg_clauses, model, pool.n)
                 rec["instance"] = _instance_lines(spec, [enc], model)
-                rec["witness"] = witness_elements(
-                    concl, interp_from_model(enc, model), sorts
-                )
+                model = _complete_model(enc, model, prem_clauses + neg_clauses, pool.n)
+                interp = interp_from_model(enc, model)
+                rec["witness"] = witness_elements(concl, interp, sorts)
+                rec["countermodel"] = {
+                    p: sorted(
+                        [list(f) if isinstance(f, tuple) else f for f in facts]
+                    )
+                    for p, facts in interp.items()
+                }
                 rec["model"] = {
                     enc.atom_label.get(v, "v%d" % v): val for v, val in model.items()
                 }
@@ -537,19 +596,39 @@ def audit(spec, minimize=True):
                     groups[j]["id"] for j in range(len(groups)) if j not in keep
                 ]
 
-            # (5) assumption triage: which candidate assumptions are load-bearing
+            # (5) assumption triage: which candidate assumptions are load-bearing.
+            #     Four states, and the guard comes first: an assumption that
+            #     CONTRADICTS the premises would "prove" anything, so it must
+            #     never be reported as a fix.
             for cand in cands:
+                st_conflict, _ = Solver(
+                    prem_clauses + cand["clauses"], pool.n
+                ).solve()
+                if st_conflict == "unsat":
+                    rec["candidates"].append(
+                        {
+                            "id": cand["id"],
+                            "text": cand["text"],
+                            "state": "contradicts_premises",
+                            "label": "CONTRADICTS_PREMISES: adding it makes the "
+                            "premises unsatisfiable, so it would 'prove' anything",
+                        }
+                    )
+                    continue
                 st, _ = Solver(
                     prem_clauses + cand["clauses"] + neg_clauses, pool.n
                 ).solve()
                 if st == "unsat":
-                    label = "sufficient: adding it makes the conclusion follow"
+                    state = "sufficient"
+                    label = "SUFFICIENT: adding it makes the conclusion follow"
                 elif rec["verdict"] in ("no_counterexample", "trivial"):
-                    label = "unnecessary: the conclusion already follows without it"
+                    state = "unnecessary"
+                    label = "UNNECESSARY: the conclusion already follows without it"
                 else:
-                    label = "not sufficient on its own"
+                    state = "insufficient_alone"
+                    label = "INSUFFICIENT_ALONE: adding it is not enough on its own"
                 rec["candidates"].append(
-                    {"id": cand["id"], "text": cand["text"], "label": label}
+                    {"id": cand["id"], "text": cand["text"], "state": state, "label": label}
                 )
         except SpecError as exc:
             rec["verdict"] = "unsupported"
@@ -564,8 +643,10 @@ def audit(spec, minimize=True):
 
     # cross-reading divergence
     pairs = []
+    pair_indices = []
     for i in range(len(results)):
         for j in range(i + 1, len(results)):
+            pair_indices.append((i, j))
             vi = results[i]["verdict"]
             vj = results[j]["verdict"]
             combined = prem_by[i] + pos_by[i] + prem_by[j] + neg_by[j]
@@ -655,6 +736,45 @@ def audit(spec, minimize=True):
                     }
                 )
 
+    # enrich each pair: the structural premise diff, and attribution of the
+    # gap to a concrete premise via the other reading's countermodel
+    for pair, (i, j) in zip(pairs, pair_indices):
+        ids_a = {g["id"] for g in groups_by[i]}
+        ids_b = {g["id"] for g in groups_by[j]}
+        pair["added_in_b"] = sorted(ids_b - ids_a)
+        pair["removed_in_b"] = sorted(ids_a - ids_b)
+        note = ""
+        for a_idx, b_idx in ((i, j), (j, i)):
+            ra = results[a_idx]
+            rb = results[b_idx]
+            if ra["verdict"] != "invalid" or not ra.get("countermodel"):
+                continue
+            if rb["verdict"] not in ("no_counterexample", "trivial"):
+                continue
+            interp = _interp_from_json(ra["countermodel"], predicates)
+            culprits = []
+            for g in groups_by[b_idx]:
+                used = _predicates_used(g.get("formula") or {})
+                # every predicate must be one the spec declares; the completed
+                # countermodel gives the undeclared ones no meaning at all
+                if not used.issubset(set(predicates.keys())):
+                    continue
+                if not eval_formula(g.get("formula") or {}, interp, {}, sorts):
+                    culprits.append(g["id"])
+            if culprits:
+                note = (
+                    "the counterexample %s breaks %s, and %s rules it out "
+                    "specifically via premise %s (false in the counterexample)"
+                    % (
+                        ", ".join(ra.get("witness") or []) or "above",
+                        ra["name"],
+                        rb["name"],
+                        ", ".join(culprits),
+                    )
+                )
+                break
+        pair["countermodel_note"] = note
+
     holds = any(r["verdict"] in ("no_counterexample", "trivial") for r in results)
     fails = any(r["verdict"] == "invalid" for r in results)
     degenerate = any(r["verdict"] == "no_model" for r in results)
@@ -700,11 +820,13 @@ def audit(spec, minimize=True):
         "pairs": pairs,
         "questions": questions,
         "caveat": (
-            "The universe is the one you declared. 'No counterexample' means no "
-            "witness among models of that size -- it is NOT a proof over "
-            "unbounded domains, and a statement that happens to hold in every "
-            "small model can still fail on a larger one."
+            "The universe is the one you declared (k = %d elements per sort). "
+            "'No counterexample' means no witness among models of that size -- "
+            "it is NOT a proof over unbounded domains, and a statement that "
+            "happens to hold in every small model can still fail on a larger "
+            "one." % base_size
         ),
+        "bound_k": base_size,
         "scope": {
             "checked": [
                 "whether each reading's conclusion has a counterexample in the declared universe",
@@ -787,7 +909,7 @@ def _questions(results, pairs, overall):
                 }
             )
         for cand in rec["candidates"]:
-            if cand["label"].startswith("sufficient"):
+            if cand.get("state") == "sufficient":
                 qs.append(
                     {
                         "id": rec["name"],
@@ -807,6 +929,15 @@ def _questions(results, pairs, overall):
                 }
             )
     for pair in pairs:
+        if pair.get("countermodel_note"):
+            qs.append(
+                {
+                    "id": "%s/%s" % (pair["a"], pair["b"]),
+                    "q": pair["countermodel_note"][0].upper() + pair["countermodel_note"][1:] + ".",
+                    "kind": "countermodel_anchored",
+                    "instance": [],
+                }
+            )
         if pair["status"] == "gap":
             for g in pair.get("gaps", []):
                 qs.append(

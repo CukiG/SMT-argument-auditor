@@ -17,21 +17,30 @@ directions -- it makes a big solver look less trustworthy than it is on the
 correlation axis, and it makes "the kernel is tiny" look like a guarantee
 about the whole pipeline.
 
-| tool | correlated with the model's blind spots? | is the output verified? | what you must trust |
+| tool | correlated with the model's blind spots? | trusted for **soundness** | trusted for **completeness** |
 |---|---|---|---|
-| Z3 / cvc5 called directly | no | no -- the solver's answer *is* the answer | the solver, its libraries, your glue code |
-| lean-auto with an SMT solver | no | no -- it warns that it trusts the ATP's output | the same, plus Lean for the parts it does check |
-| lean-smt | no | mostly -- cvc5's CPC proof is replayed into Lean proof terms | the Lean kernel, cvc5, and the replay code |
-| a Lean proof by hand | no | yes | the Lean kernel and your imports |
+| Z3 / cvc5 called directly | no | the solver, its libraries and your glue code -- the answer *is* the answer | the solver |
+| lean-auto with an SMT solver | no | the solver's output is trusted, so the solver belongs in the soundness column; Lean only covers what it checks itself | solver + how much Lean automation can add |
+| lean-smt, closed cleanly (no holes, clean `#print axioms`) | no | **the Lean kernel and the imported libraries only** | cvc5 and the replay code -- whether a proof is found at all |
+| lean-smt, with a hole left | no | nothing yet: it fails closed (a subgoal, or `sorryAx` if you paper over it) | -- |
+| a Lean proof by hand | no | the Lean kernel and your imports | -- |
 
-Two consequences worth stating plainly:
+Three consequences worth stating plainly:
 
 1. **Uncorrelated is not the same as checked.** A solver you trust for its
    answer is still an uncorrelated referee; it simply has a much larger
    trusted base than Lean's kernel. The "external referee" claim survives
    every row of that table. What changes between rows is only the size of
    the base you are trusting.
-2. **Failing closed is a property of the bridge, not of the solver.** When
+2. **Soundness and completeness have different owners.** When lean-smt
+   closes a goal with no holes, cvc5 and the replay code affect only
+   *completeness*: the preprocessing is proof-producing and kernel-checked,
+   and the replayed proof term is checked by the kernel, so a bug in cvc5 or
+   in the replay code is *rejected* at kernel-check time rather than
+   silently believed. The soundness of the whole pipeline rests on the Lean
+   kernel and your imports. By contrast, lean-auto's SMT path takes the
+   solver's word, so there the solver sits in the soundness column.
+3. **Failing closed is a property of the bridge, not of the solver.** When
    lean-smt cannot replay a step it leaves a subgoal rather than accepting
    the solver's word. A hole that you fill with `sorry` surfaces in
    `#print axioms` as `sorryAx` -- so the bridge fails closed, and the

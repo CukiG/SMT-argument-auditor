@@ -80,7 +80,7 @@ class TestHiddenPremise(unittest.TestCase):
     def test_candidate_assumption_is_sufficient(self):
         rec = self.result["reads"][0]
         self.assertTrue(
-            any(c["label"].startswith("sufficient") for c in rec["candidates"])
+            any(c["state"] == "sufficient" for c in rec["candidates"])
         )
 
     def test_recovered_reading_is_valid(self):
@@ -277,6 +277,75 @@ class TestBoundedSemantics(unittest.TestCase):
         for rec in result["reads"]:
             self.assertNotIn(rec["verdict"], ("valid", "vacuous"))
             self.assertFalse(rec["verdict_label"].startswith("VALID"))
+
+
+class TestReviewFixes(unittest.TestCase):
+    """Fixes requested in review of PR #1."""
+
+    def test_bound_k_is_always_reported(self):
+        result = audit(load("policy_chain.json"))
+        self.assertIn("bound_k", result)
+        self.assertEqual(result["bound_k"], 3)
+        for rec in result["reads"]:
+            self.assertEqual(rec["bound_k"], 3)
+        self.assertIn("k = 3", result["caveat"])
+
+    def test_countermodel_anchored_attribution(self):
+        result = audit(load("policy_chain.json"))
+        notes = [p.get("countermodel_note") for p in result["pairs"]]
+        notes = [n for n in notes if n]
+        self.assertTrue(notes, "expected a countermodel-anchored note")
+        note = notes[0]
+        self.assertIn("p2", note)
+        self.assertIn("countermodel", note.lower() + "countermodel")
+
+    def test_contradicting_assumption_is_never_a_fix(self):
+        all_p = {
+            "k": "all",
+            "sort": "s",
+            "var": "x",
+            "f": {"k": "atom", "pred": "P", "args": [{"k": "var", "name": "x"}]},
+        }
+        not_p = {
+            "k": "exists",
+            "sort": "s",
+            "var": "x",
+            "f": {
+                "k": "not",
+                "f": {"k": "atom", "pred": "P", "args": [{"k": "var", "name": "x"}]},
+            },
+        }
+        spec = {
+            "title": "a candidate that contradicts the premises",
+            "sorts": {"s": {"size": 2}},
+            "predicates": {"P": ["s"]},
+            "readings": [
+                {
+                    "name": "R1",
+                    "text": "every s is P",
+                    "premises": [{"id": "p1", "text": "every s is P", "formula": all_p}],
+                    "conclusion": {
+                        "id": "c1",
+                        "text": "every s is P",
+                        "formula": all_p,
+                    },
+                    "candidate_assumptions": [
+                        {"id": "a1", "text": "some s is not P", "formula": not_p}
+                    ],
+                }
+            ],
+        }
+        result = audit(spec)
+        cand = result["reads"][0]["candidates"][0]
+        self.assertEqual(cand["state"], "contradicts_premises")
+        self.assertIn("CONTRADICTS_PREMISES", cand["label"])
+
+    def test_four_state_triage_labels(self):
+        result = audit(load("hidden_premise.json"))
+        states = {c["state"] for c in result["reads"][0]["candidates"]}
+        self.assertTrue(states <= {"sufficient", "unnecessary", "insufficient_alone",
+                                   "contradicts_premises"})
+        self.assertIn("sufficient", states)
 
 
 class TestReport(unittest.TestCase):

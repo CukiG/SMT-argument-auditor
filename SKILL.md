@@ -66,6 +66,17 @@ For divergence checking across competing readings, use "mode": "compare" with an
 
 If the readings disagree, the headline is "the reading decides the answer", not "invalid". One question with a concrete case attached beats three abstract objections.
 
+When reporting a candidate premise, use the four-state vocabulary:
+@@BT@@SUFFICIENT@@BT@@, @@BT@@UNNECESSARY@@BT@@, @@BT@@INSUFFICIENT_ALONE@@BT@@, and
+@@BT@@CONTRADICTS_PREMISES@@BT@@ -- the last one matters most, because an assumption
+that contradicts the stated premises would "prove" anything, and must never
+be presented as a fix.
+
+When one reading yields a counterexample and another rules it out, report the
+premise that does the ruling ("the counterexample system3 breaks R2, and R1
+rules it out specifically via premise p2"). Always carry @@BT@@bound_k@@BT@@ -- the
+universe size that was actually checked.
+
 Four extra checks the reporting layer makes:
 
 1. **Vacuity** -- the premises may contradict each other, and contradictory premises prove anything.
