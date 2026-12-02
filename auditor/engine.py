@@ -3,7 +3,8 @@
 Turns a JSON spec describing competing formalisations of one natural-language
 claim into:
 
-  * a per-reading verdict (valid / invalid / vacuous / trivial / unsupported)
+  * a per-reading verdict, named for what was actually shown:
+    no_counterexample / invalid / no_model / universe_too_small / trivial
   * a concrete instance for every negative result (the part a human can audit)
   * a cross-reading divergence analysis with discriminating instances
   * assumption triage: which candidate assumptions are load-bearing
