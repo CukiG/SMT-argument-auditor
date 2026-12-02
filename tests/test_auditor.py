@@ -49,7 +49,7 @@ class TestPolicyChain(unittest.TestCase):
 
     def test_reading_one_is_valid(self):
         rec = self.result["reads"][0]
-        self.assertEqual(rec["verdict"], "valid")
+        self.assertEqual(rec["verdict"], "no_counterexample")
         self.assertEqual(sorted(rec["min_sufficient"]), ["p1", "p2"])
         self.assertEqual(rec["redundant"], [])
 
@@ -85,7 +85,7 @@ class TestHiddenPremise(unittest.TestCase):
 
     def test_recovered_reading_is_valid(self):
         rec = self.result["reads"][1]
-        self.assertEqual(rec["verdict"], "valid")
+        self.assertEqual(rec["verdict"], "no_counterexample")
 
     def test_added_assumptions_are_surfaced(self):
         rec = self.result["reads"][0]
@@ -98,10 +98,10 @@ class TestVacuous(unittest.TestCase):
     def test_contradictory_premises_are_flagged(self):
         result = audit(load("vacuous_premises.json"))
         rec = result["reads"][0]
-        self.assertEqual(rec["verdict"], "vacuous")
+        self.assertEqual(rec["verdict"], "no_model")
         self.assertFalse(rec["consistent"])
         self.assertEqual(sorted(rec["inconsistent_core"]), ["p1", "p2"])
-        self.assertIn("inconsistency", [q["kind"] for q in result["questions"]])
+        self.assertIn("no_model", [q["kind"] for q in result["questions"]])
 
 
 class TestLeanAxiomAudit(unittest.TestCase):
@@ -167,9 +167,9 @@ class TestAgainstBruteForce(unittest.TestCase):
                     continue
                 consistent, counterexample = outcome
                 if not consistent:
-                    self.assertEqual(rec["verdict"], "vacuous", name)
+                    self.assertEqual(rec["verdict"], "no_model", name)
                 else:
-                    expected = "invalid" if counterexample else "valid"
+                    expected = "invalid" if counterexample else "no_counterexample"
                     self.assertIn(rec["verdict"], (expected, "trivial"), name)
 
 
@@ -199,9 +199,9 @@ class TestPairAnalysis(unittest.TestCase):
             "readings": [reading, other],
         }
         result = audit(spec)
-        self.assertEqual(result["reads"][0]["verdict"], "valid")
+        self.assertEqual(result["reads"][0]["verdict"], "no_counterexample")
         self.assertEqual(result["pairs"][0]["status"], "same_verdict")
-        self.assertEqual(result["overall"], "holds")
+        self.assertEqual(result["overall"], "no_counterexample")
 
     def test_one_reading_is_missing_a_step(self):
         # same conclusion, different premise sets: one reading lacks a step
@@ -241,12 +241,42 @@ class TestPairAnalysis(unittest.TestCase):
             "readings": [r1, r2],
         }
         result = audit(spec)
-        self.assertEqual(result["reads"][0]["verdict"], "valid")
+        self.assertEqual(result["reads"][0]["verdict"], "no_counterexample")
         self.assertEqual(result["reads"][1]["verdict"], "invalid")
         pair = result["pairs"][0]
         self.assertEqual(pair["status"], "gap")
         self.assertTrue(any(g["premise"] == "p2" for g in pair["gaps"]))
         self.assertTrue(result["questions"])
+
+
+class TestBoundedSemantics(unittest.TestCase):
+    """A bounded result must never be reported as a proof."""
+
+    def test_infinite_domain_case_is_not_called_contradictory(self):
+        result = audit(load("infinite_domain.json"))
+        rec = result["reads"][0]
+        self.assertEqual(rec["verdict"], "no_model")
+        self.assertIn("infinite domain", rec["universe_note"])
+        self.assertIn("no_model", [q["kind"] for q in result["questions"]])
+
+    def test_universe_too_small_is_detected(self):
+        result = audit(load("universe_too_small.json"))
+        rec = result["reads"][0]
+        self.assertEqual(rec["verdict"], "universe_too_small")
+        self.assertEqual(rec["min_universe"], 3)
+        self.assertIn("universe_too_small", [q["kind"] for q in result["questions"]])
+
+    def test_report_states_the_bounded_caveat(self):
+        result = audit(load("policy_chain.json"))
+        text = report.render(result)
+        self.assertIn("proof over unbounded domains", text)
+        self.assertIn("NO COUNTEREXAMPLE", text)
+
+    def test_positive_verdict_is_not_called_valid(self):
+        result = audit(load("policy_chain.json"))
+        for rec in result["reads"]:
+            self.assertNotIn(rec["verdict"], ("valid", "vacuous"))
+            self.assertFalse(rec["verdict_label"].startswith("VALID"))
 
 
 class TestReport(unittest.TestCase):

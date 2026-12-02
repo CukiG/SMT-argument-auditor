@@ -118,7 +118,9 @@ What it adds on top of the Z3 script:
 | assumption triage | tests candidate hidden premises: which is sufficient, which is superfluous, which is not enough on its own |
 | cross-reading gap attribution | when rival readings disagree, names the premise one reading has and the other lacks |
 | witness extraction | the element that breaks the conclusion, called out by name |
-| `trivial` verdict | the conclusion holds regardless of the premises, so the check carries no information |
+| bounded verdict names | never "valid" or "contradictory": "no counterexample in models of size <= k" and "no model of size k" say exactly what was shown |
+| universe probe | when the premises have no model of size k, the engine probes k+1 and k+2 and separates "your universe is too small" from "these premises need an infinite domain" |
+| `trivial` verdict | the conclusion holds even without the premises, so the check carries no information |
 | Lean axiom audit | `sorryAx` and custom axioms -- the two ways a "verified in Lean" claim misleads |
 | a test suite | 20 tests, including a cross-check of the whole pipeline against exhaustive model enumeration |
 

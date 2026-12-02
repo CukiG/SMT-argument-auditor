@@ -1,0 +1,192 @@
+{
+  "title": "A strict partial order with no maximum (needs an infinite domain)",
+  "sorts": {
+    "node": {
+      "size": 3
+    }
+  },
+  "predicates": {
+    "lt": [
+      "node",
+      "node"
+    ]
+  },
+  "readings": [
+    {
+      "name": "R1",
+      "text": "Every element has a greater element, and the order is strict and transitive.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "Every element has a distinct successor.",
+          "formula": {
+            "k": "all",
+            "sort": "node",
+            "var": "x",
+            "f": {
+              "k": "exists",
+              "sort": "node",
+              "var": "y",
+              "f": {
+                "k": "and",
+                "fs": [
+                  {
+                    "k": "atom",
+                    "pred": "lt",
+                    "args": [
+                      {
+                        "k": "var",
+                        "name": "x"
+                      },
+                      {
+                        "k": "var",
+                        "name": "y"
+                      }
+                    ]
+                  },
+                  {
+                    "k": "not",
+                    "f": {
+                      "k": "eq",
+                      "a": {
+                        "k": "var",
+                        "name": "x"
+                      },
+                      "b": {
+                        "k": "var",
+                        "name": "y"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p2",
+          "text": "The order is irreflexive.",
+          "formula": {
+            "k": "all",
+            "sort": "node",
+            "var": "x",
+            "f": {
+              "k": "not",
+              "f": {
+                "k": "atom",
+                "pred": "lt",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  },
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p3",
+          "text": "The order is transitive.",
+          "formula": {
+            "k": "all",
+            "sort": "node",
+            "var": "x",
+            "f": {
+              "k": "all",
+              "sort": "node",
+              "var": "z",
+              "f": {
+                "k": "all",
+                "sort": "node",
+                "var": "y",
+                "f": {
+                  "k": "implies",
+                  "a": {
+                    "k": "and",
+                    "fs": [
+                      {
+                        "k": "atom",
+                        "pred": "lt",
+                        "args": [
+                          {
+                            "k": "var",
+                            "name": "x"
+                          },
+                          {
+                            "k": "var",
+                            "name": "y"
+                          }
+                        ]
+                      },
+                      {
+                        "k": "atom",
+                        "pred": "lt",
+                        "args": [
+                          {
+                            "k": "var",
+                            "name": "y"
+                          },
+                          {
+                            "k": "var",
+                            "name": "z"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "b": {
+                    "k": "atom",
+                    "pred": "lt",
+                    "args": [
+                      {
+                        "k": "var",
+                        "name": "x"
+                      },
+                      {
+                        "k": "var",
+                        "name": "z"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every element has a greater element.",
+        "formula": {
+          "k": "all",
+          "sort": "node",
+          "var": "x",
+          "f": {
+            "k": "exists",
+            "sort": "node",
+            "var": "y",
+            "f": {
+              "k": "atom",
+              "pred": "lt",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                },
+                {
+                  "k": "var",
+                  "name": "y"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

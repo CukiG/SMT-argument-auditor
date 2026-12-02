@@ -312,10 +312,16 @@ def _flat(groups):
 
 
 VERDICT_LABEL = {
-    "valid": "VALID under this reading",
-    "invalid": "INVALID under this reading (counterexample exists)",
-    "vacuous": "VACUOUS: the formalized premises contradict each other",
-    "trivial": "TRIVIAL: the conclusion holds regardless of the premises",
+    # A bounded result is not a proof. These labels say exactly what was shown.
+    "no_counterexample": "NO COUNTEREXAMPLE in models of size <= k "
+    "(a bounded result, NOT a proof over unbounded domains)",
+    "invalid": "INVALID: a model of the premises where the conclusion fails "
+    "(a witness refutes the claim outright)",
+    "no_model": "NO MODEL of size k: these premises cannot be satisfied in the "
+    "declared universe (either contradictory, or they need an infinite domain)",
+    "universe_too_small": "UNIVERSE TOO SMALL: no model of size k, but a model "
+    "exists at size k+1 -- re-run with a larger universe",
+    "trivial": "TRIVIAL in this universe: the conclusion holds even without the premises",
     "unsupported": "UNSUPPORTED: this reading could not be grounded",
     "unknown": "NOTHING TO CHECK",
 }
@@ -324,14 +330,49 @@ VERDICT_LABEL = {
 # -------------------------------------------------------------------- audit
 
 
+def _grow_sorts(sorts, extra):
+    """A universe 'extra' elements larger than the given one (per sort)."""
+    out = {}
+    for name, els in sorts.items():
+        out[name] = list(els) + [
+            "%s%d" % (name, len(els) + i + 1) for i in range(extra)
+        ]
+    return out
+
+
+def _premises_satisfiable(spec, reading, sorts):
+    """Are this reading's premises jointly satisfiable in the given universe?"""
+    pool = VarPool()
+    enc = Encoder(
+        pool, sorts, spec.get("predicates") or {}, spec.get("constants") or {}
+    )
+    for p in reading.get("premises") or []:
+        pv = enc.compile(p.get("formula") or {}, {})
+        enc.add([pv])
+    status, _ = Solver(enc.clauses, pool.n).solve()
+    return status == "sat"
+
+
+def _size_declared(value):
+    """True if a sort was declared by size (so it can be grown for a probe)."""
+    if isinstance(value, int):
+        return True
+    if isinstance(value, dict):
+        return "size" in value and not value.get("elements")
+    return False
+
+
 def audit(spec, minimize=True):
     """Audit competing formalisations of one natural-language claim."""
-    sorts = normalize_sorts(spec.get("sorts"))
+    raw_sorts = spec.get("sorts") or {}
+    sorts = normalize_sorts(raw_sorts)
     spec = dict(spec)
     spec["sorts"] = sorts
     predicates = spec.get("predicates") or {}
     constants = spec.get("constants") or {}
     pool = VarPool()
+    growable = bool(raw_sorts) and all(_size_declared(v) for v in raw_sorts.values())
+    base_size = max((len(els) for els in sorts.values()), default=0)
     results = []
     encodings = []
     prem_by = []
@@ -356,6 +397,9 @@ def audit(spec, minimize=True):
             "consistent": None,
             "counterexample": False,
             "instance": [],
+            "witness": [],
+            "universe_note": "",
+            "min_universe": None,
             "model": {},
             "min_sufficient": [],
             "redundant": [],
@@ -402,17 +446,53 @@ def audit(spec, minimize=True):
             st_c, _ = Solver(prem_clauses, pool.n).solve()
             rec["consistent"] = st_c == "sat"
             if st_c == "unsat":
-                rec["verdict"] = "vacuous"
-                keep = list(range(len(groups)))
-                i = 0
-                while i < len(keep):
-                    trial = [j for j in keep if j != keep[i]]
-                    st, _ = Solver(_flat([groups[j] for j in trial]), pool.n).solve()
-                    if st == "unsat":
-                        keep = trial
+                # No model of size k. That is NOT the same as "contradictory":
+                # a strict partial order with no maximum is unsatisfiable over
+                # every finite domain yet perfectly consistent over the naturals.
+                # Probe larger universes before drawing any conclusion.
+                rec["verdict"] = "no_model"
+                rec["universe_note"] = ""
+                rec["min_universe"] = None
+                if growable:
+                    # Bounded probe: each failed attempt has to PROVE
+                    # unsatisfiability, which is the expensive direction.
+                    for extra in (1, 2):
+                        bigger = _grow_sorts(sorts, extra)
+                        if _premises_satisfiable(spec, r, bigger):
+                            rec["verdict"] = "universe_too_small"
+                            rec["min_universe"] = base_size + extra
+                            rec["universe_note"] = (
+                                "no model with %d elements per sort, but a model "
+                                "first appears with %d -- the declared universe is "
+                                "too small to decide this reading"
+                                % (base_size, base_size + extra)
+                            )
+                            break
                     else:
-                        i += 1
-                rec["inconsistent_core"] = [groups[j]["id"] for j in keep]
+                        rec["universe_note"] = (
+                            "no model exists with up to %d elements per sort: the "
+                            "premises are either contradictory, or they need an "
+                            "infinite domain" % (base_size + 2)
+                        )
+                else:
+                    rec["universe_note"] = (
+                        "no model of the declared universe (the sorts were given "
+                        "as explicit element lists, so they cannot be grown for a "
+                        "larger-universe probe)"
+                    )
+                if rec["verdict"] == "no_model":
+                    keep = list(range(len(groups)))
+                    i = 0
+                    while i < len(keep):
+                        trial = [j for j in keep if j != keep[i]]
+                        st, _ = Solver(
+                            _flat([groups[j] for j in trial]), pool.n
+                        ).solve()
+                        if st == "unsat":
+                            keep = trial
+                        else:
+                            i += 1
+                    rec["inconsistent_core"] = [groups[j]["id"] for j in keep]
 
             # (2) validity: premises together with the negated conclusion
             st_v, model = Solver(prem_clauses + neg_clauses, pool.n).solve()
@@ -428,18 +508,18 @@ def audit(spec, minimize=True):
                 rec["model"] = {
                     enc.atom_label.get(v, "v%d" % v): val for v, val in model.items()
                 }
-            elif rec["verdict"] != "vacuous":
-                rec["verdict"] = "valid"
+            elif rec["verdict"] not in ("no_model", "universe_too_small"):
+                rec["verdict"] = "no_counterexample"
 
             # (3) vacuity: does the conclusion hold with no premises at all?
             st_t, _ = Solver(neg_clauses, pool.n).solve()
             rec["tautology"] = st_t == "unsat"
-            if rec["tautology"] and rec["verdict"] == "valid":
+            if rec["tautology"] and rec["verdict"] == "no_counterexample":
                 rec["verdict"] = "trivial"
 
             # (4) which premises actually do the work?
             #     (only meaningful when the premises do entail the conclusion)
-            if rec["verdict"] in ("valid", "trivial"):
+            if rec["verdict"] in ("no_counterexample", "trivial"):
                 keep = list(range(len(groups)))
                 i = 0
                 while i < len(keep):
@@ -463,7 +543,7 @@ def audit(spec, minimize=True):
                 ).solve()
                 if st == "unsat":
                     label = "sufficient: adding it makes the conclusion follow"
-                elif rec["verdict"] in ("valid", "trivial"):
+                elif rec["verdict"] in ("no_counterexample", "trivial"):
                     label = "unnecessary: the conclusion already follows without it"
                 else:
                     label = "not sufficient on its own"
@@ -574,9 +654,10 @@ def audit(spec, minimize=True):
                     }
                 )
 
-    holds = any(r["verdict"] in ("valid", "trivial") for r in results)
+    holds = any(r["verdict"] in ("no_counterexample", "trivial") for r in results)
     fails = any(r["verdict"] == "invalid" for r in results)
-    degenerate = any(r["verdict"] == "vacuous" for r in results)
+    degenerate = any(r["verdict"] == "no_model" for r in results)
+    too_small = any(r["verdict"] == "universe_too_small" for r in results)
     unsupported = any(r["verdict"] == "unsupported" for r in results)
     if holds and fails:
         overall = "underspecified"
@@ -585,14 +666,26 @@ def audit(spec, minimize=True):
         overall = "unsupported"
         headline = "UNSUPPORTED: the formalisation could not be grounded."
     elif holds:
-        overall = "holds"
-        headline = "HOLDS under every grounded reading."
+        overall = "no_counterexample"
+        headline = (
+            "NO COUNTEREXAMPLE in any model of the declared universe -- a bounded "
+            "result, not a proof."
+        )
     elif fails:
-        overall = "fails"
-        headline = "FAILS under every grounded reading."
+        overall = "counterexample"
+        headline = "COUNTEREXAMPLE: the claim fails (a witness refutes it)."
+    elif too_small:
+        overall = "universe_too_small"
+        headline = (
+            "UNDECIDED: the declared universe is too small for these premises. "
+            "Re-run with a larger one."
+        )
     elif degenerate:
-        overall = "vacuous"
-        headline = "VACUOUS: the formalized premises contradict each other."
+        overall = "no_model"
+        headline = (
+            "NO MODEL: the premises cannot be satisfied in the declared universe "
+            "-- contradictory, or they need an infinite domain."
+        )
     else:
         overall = "unknown"
         headline = "NOTHING TO CHECK."
@@ -605,15 +698,23 @@ def audit(spec, minimize=True):
         "reads": results,
         "pairs": pairs,
         "questions": questions,
+        "caveat": (
+            "The universe is the one you declared. 'No counterexample' means no "
+            "witness among models of that size -- it is NOT a proof over "
+            "unbounded domains, and a statement that happens to hold in every "
+            "small model can still fail on a larger one."
+        ),
         "scope": {
             "checked": [
-                "logical validity of each reading over a finite domain",
-                "joint satisfiability of each reading's premises (vacuity / explosion)",
-                "whether the conclusion follows from a proper subset of the premises",
-                "whether candidate assumptions are load-bearing",
+                "whether each reading's conclusion has a counterexample in the declared universe",
+                "joint satisfiability of each reading's premises in the declared universe, plus a probe for a larger universe (no model at size k may mean 'needs a bigger universe', not 'contradictory')",
+                "whether the conclusion holds in every model of size <= k even without the premises (the trivial case)",
+                "which premises carry the conclusion, and which do no work",
+                "which candidate assumptions are load-bearing",
                 "whether rival readings agree on the verdict",
             ],
             "not_checked": [
+                "whether the claim holds beyond the declared universe -- bounded model finding cannot show this",
                 "the empirical truth of the premises",
                 "defeasible or inductive inference",
                 "whether the formalisation matches what you meant (that is your job, aided by the instances above)",
@@ -635,14 +736,26 @@ def _questions(results, pairs, overall):
                     "instance": rec["instance"],
                 }
             )
-        if rec["verdict"] == "vacuous" and rec["inconsistent_core"]:
+        if rec["verdict"] == "no_model":
             qs.append(
                 {
                     "id": rec["name"],
-                    "q": "The formalized premises contradict each other (%s). Any conclusion "
-                    "would be 'provable'. Which premise is wrong?"
-                    % ", ".join(rec["inconsistent_core"]),
-                    "kind": "inconsistency",
+                    "q": "No model of these premises exists in the declared universe "
+                    "(%s). Are they contradictory, or do they need a larger or "
+                    "infinite domain? The minimal conflicting premises are %s."
+                    % (rec.get("universe_note", ""), ", ".join(rec["inconsistent_core"])),
+                    "kind": "no_model",
+                    "instance": [],
+                }
+            )
+        if rec["verdict"] == "universe_too_small":
+            qs.append(
+                {
+                    "id": rec["name"],
+                    "q": "The declared universe is too small to decide this reading: %s. "
+                    "Re-run with at least %s elements per sort."
+                    % (rec.get("universe_note", ""), rec.get("min_universe")),
+                    "kind": "universe_too_small",
                     "instance": [],
                 }
             )
@@ -650,8 +763,9 @@ def _questions(results, pairs, overall):
             qs.append(
                 {
                     "id": rec["name"],
-                    "q": "The conclusion holds regardless of the premises, so the check carries "
-                    "no information. Did you mean something stronger?",
+                    "q": "The conclusion holds in every model of this universe even without "
+                    "the premises, so the check carries no information. Did you mean "
+                    "something stronger?",
                     "kind": "vacuous_check",
                     "instance": [],
                 }

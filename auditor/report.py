@@ -19,6 +19,9 @@ def render(result: Dict) -> str:
     out.append("")
     out.append("**%s**" % result["headline"])
     out.append("")
+    if result.get("caveat"):
+        out.append("> %s" % result["caveat"])
+        out.append("")
 
     out.append("## 1. Audit this first: the concrete case")
     out.append("")
@@ -94,6 +97,9 @@ def render(result: Dict) -> str:
             out.append(
                 "Redundant premises: " + ", ".join(BT + i + BT for i in rec["redundant"]) + "."
             )
+        if rec.get("universe_note"):
+            out.append("Universe: %s." % rec["universe_note"])
+            out.append("")
         for cand in rec["candidates"]:
             out.append(
                 "- Candidate assumption "
@@ -111,12 +117,12 @@ def render(result: Dict) -> str:
 
     out.append("## 3. Per-reading results")
     out.append("")
-    out.append("| Reading | Premises satisfiable | Conclusion follows | Counterexample | Verdict |")
+    out.append("| Reading | Premises satisfiable | Holds in all models <= k | Counterexample | Verdict |")
     out.append("|---|---|---|---|---|")
     for rec in result["reads"]:
-        cons = "yes" if rec["consistent"] else "no (contradiction)"
-        foll = "yes" if rec["verdict"] in ("valid", "trivial") else "no"
-        if rec["verdict"] in ("vacuous", "unsupported"):
+        cons = "yes" if rec["consistent"] else "no model of size k"
+        foll = "yes" if rec["verdict"] in ("no_counterexample", "trivial") else "no"
+        if rec["verdict"] in ("no_model", "universe_too_small", "unsupported"):
             foll = "n/a"
         out.append(
             "| %s | %s | %s | %s | %s |"

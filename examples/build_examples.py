@@ -190,10 +190,110 @@ def example_vacuous():
     }
 
 
+
+
+def example_infinite_domain():
+    """A strict partial order with no maximum: consistent, but not finite.
+
+    Unsatisfiable over EVERY finite domain, satisfiable over the naturals.
+    A bounded solver that reports 'your premises contradict each other' here
+    is wrong; the honest verdict is 'no finite model'.
+    """
+    R = lambda x, y: {"k": "atom", "pred": "lt",
+                      "args": [{"k": "var", "name": x}, {"k": "var", "name": y}]}
+    NE = lambda x, y: {"k": "not", "f": {"k": "eq",
+                                        "a": {"k": "var", "name": x},
+                                        "b": {"k": "var", "name": y}}}
+    succ = {"k": "exists", "sort": "node", "var": "y",
+            "f": {"k": "and", "fs": [R("x", "y"), NE("x", "y")]}}
+    transitive = {
+        "k": "all", "sort": "node", "var": "z",
+        "f": {"k": "all", "sort": "node", "var": "y",
+              "f": {"k": "implies",
+                    "a": {"k": "and", "fs": [R("x", "y"), R("y", "z")]},
+                    "b": R("x", "z")}},
+    }
+    return {
+        "title": "A strict partial order with no maximum (needs an infinite domain)",
+        "sorts": {"node": {"size": 3}},
+        "predicates": {"lt": ["node", "node"]},
+        "readings": [
+            {
+                "name": "R1",
+                "text": "Every element has a greater element, and the order is strict and transitive.",
+                "premises": [
+                    {
+                        "id": "p1",
+                        "text": "Every element has a distinct successor.",
+                        "formula": {"k": "all", "sort": "node", "var": "x", "f": succ},
+                    },
+                    {
+                        "id": "p2",
+                        "text": "The order is irreflexive.",
+                        "formula": {"k": "all", "sort": "node", "var": "x",
+                                    "f": {"k": "not", "f": R("x", "x")}},
+                    },
+                    {
+                        "id": "p3",
+                        "text": "The order is transitive.",
+                        "formula": {"k": "all", "sort": "node", "var": "x", "f": transitive},
+                    },
+                ],
+                "conclusion": {
+                    "id": "c1",
+                    "text": "Every element has a greater element.",
+                    "formula": {"k": "all", "sort": "node", "var": "x",
+                                "f": {"k": "exists", "sort": "node", "var": "y",
+                                      "f": R("x", "y")}},
+                },
+            }
+        ],
+    }
+
+
+def example_universe_too_small():
+    """The premises need three elements; the spec declared two."""
+    NE = lambda x, y: {"k": "not", "f": {"k": "eq",
+                                        "a": {"k": "var", "name": x},
+                                        "b": {"k": "var", "name": y}}}
+    return {
+        "title": "The declared universe is too small to decide this reading",
+        "sorts": {"s": {"size": 2}},
+        "predicates": {"P": ["s"]},
+        "readings": [
+            {
+                "name": "R1",
+                "text": "Three distinct actors are involved, but the spec declared two.",
+                "premises": [
+                    {
+                        "id": "p1",
+                        "text": "There are at least three distinct actors.",
+                        "formula": {
+                            "k": "exists", "sort": "s", "var": "x",
+                            "f": {"k": "exists", "sort": "s", "var": "y",
+                                  "f": {"k": "exists", "sort": "s", "var": "z",
+                                        "f": {"k": "and",
+                                              "fs": [NE("x", "y"), NE("y", "z"), NE("x", "z")]}}},
+                        },
+                    }
+                ],
+                "conclusion": {
+                    "id": "c1",
+                    "text": "Every actor is covered.",
+                    "formula": {"k": "all", "sort": "s", "var": "x",
+                                "f": {"k": "atom", "pred": "P", "args": [{"k": "var", "name": "x"}]}},
+                },
+            }
+        ],
+    }
+
+
 EXAMPLES = {
     "policy_chain.json": example_policy_chain,
     "hidden_premise.json": example_hidden_premise,
     "vacuous_premises.json": example_vacuous,
+    "infinite_domain.json": example_infinite_domain,
+    "universe_too_small.json": example_universe_too_small,
 }
 
 

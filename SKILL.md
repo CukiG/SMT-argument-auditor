@@ -73,6 +73,25 @@ Four extra checks the reporting layer makes:
 3. **Premise minimality** -- which premises do the work and which are decoration.
 4. **Gap attribution** -- when two readings disagree, which premise one has and the other lacks.
 
+### Verdict vocabulary across the two backends
+
+`scripts/audit_smt.py` (Z3) and `auditor/` (bounded, stdlib) do not share a
+vocabulary, and the difference matters: the stdlib engine never says
+"valid", because a finite-domain result is not a proof.
+
+| `auditor/` verdict | meaning | nearest `audit_smt.py` verdict |
+|---|---|---|
+| `no_counterexample` | no witness among models of size <= k | `VALID` -- but bounded |
+| `invalid` | a model of the premises where the conclusion fails | `INVALID_COUNTEREXAMPLE` |
+| `no_model` | no model of the premises at size k (probed to k+2) | `INCONSISTENT_PREMISES` |
+| `universe_too_small` | a model first appears at k+1 | (no equivalent) |
+| `trivial` | holds even without the premises | (no equivalent) |
+
+When reporting a result from `auditor/`, say "no counterexample in this
+universe", never "valid". If Z3 is installed and the claim is numeric or
+quantified, prefer `scripts/audit_smt.py`: it reasons over an unbounded
+domain and can prove, not only refute.
+
 ## 6. Lean claims
 
 Before saying "I checked this in Lean", run the axiom audit on the output of `#print axioms`:

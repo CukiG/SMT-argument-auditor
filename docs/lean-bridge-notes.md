@@ -4,37 +4,46 @@ A short, sourced companion to `SKILL.md`. It covers what an assistant must
 check before saying "I verified this in Lean", and why the SMT bridge is not
 the free lunch it looks like.
 
-## The bridge is where trust is added, not removed
+## Two properties, not one
 
 The usual claim is that a proof checker breaks the correlation between an
 LLM's blind spots and the check itself, because the referee shares none of
-the model's priors. That holds at the *kernel* level. The two real Lean 4
-SMT bridges sit somewhere in the middle, and they differ in an instructive
-way:
+the model's priors. That is **one** property. A second, independent property
+is the **trusted computing base**: how much code has to be trusted for the
+verdict to mean anything.
 
-- **lean-smt** (Gabriel ✦) reconstructs cvc5's CPC proofs into native Lean
-  proof terms. Steps that cannot be reconstructed are surfaced as subgoals
-  for the user to discharge, so the reconstruction is sound but incomplete.
-  ([arXiv:2505.15796](https://arxiv.org/html/2505.15796v1),
-  [github.com/ufmg-smite/lean-smt](https://github.com/ufmg-smite/lean-smt))
-- **lean-auto** (Gabriel Ebner) currently supports proof reconstruction for
-  *native provers* only. For Z3 and CVC5 it "will mark the problem as solved
-  in Lean 4, but will generate a warning to indicate that Lean-auto trusts
-  the ATPs' output".
-  ([arXiv:2505.14929](https://arxiv.org/abs/2505.14929))
+They come apart, and conflating them produces wrong conclusions in both
+directions -- it makes a big solver look less trustworthy than it is on the
+correlation axis, and it makes "the kernel is tiny" look like a guarantee
+about the whole pipeline.
 
-So the honest formulation is: **the solver output is a new trusted artifact
-introduced by the bridge**, and whether it is checked or trusted depends on
-the bridge. "We used Lean" is not by itself a trust statement; "we used Lean
-and the proof was replayed into kernel-checked terms" is.
+| tool | correlated with the model's blind spots? | is the output verified? | what you must trust |
+|---|---|---|---|
+| Z3 / cvc5 called directly | no | no -- the solver's answer *is* the answer | the solver, its libraries, your glue code |
+| lean-auto with an SMT solver | no | no -- it warns that it trusts the ATP's output | the same, plus Lean for the parts it does check |
+| lean-smt | no | mostly -- cvc5's CPC proof is replayed into Lean proof terms | the Lean kernel, cvc5, and the replay code |
+| a Lean proof by hand | no | yes | the Lean kernel and your imports |
+
+Two consequences worth stating plainly:
+
+1. **Uncorrelated is not the same as checked.** A solver you trust for its
+   answer is still an uncorrelated referee; it simply has a much larger
+   trusted base than Lean's kernel. The "external referee" claim survives
+   every row of that table. What changes between rows is only the size of
+   the base you are trusting.
+2. **Failing closed is a property of the bridge, not of the solver.** When
+   lean-smt cannot replay a step it leaves a subgoal rather than accepting
+   the solver's word. A hole that you fill with `sorry` surfaces in
+   `#print axioms` as `sorryAx` -- so the bridge fails closed, and the
+   axiom audit catches a closure that failed to stay closed.
 
 ## The axiom audit: what a verified proof actually rests on
 
 Two failure modes stay invisible in a tactic transcript:
 
-- `sorryAx` — the goal was closed with the `sorry` placeholder, so nothing
+- `sorryAx` -- the goal was closed with the `sorry` placeholder, so nothing
   was proved;
-- a custom axiom — the statement was *assumed* rather than derived.
+- a custom axiom -- the statement was *assumed* rather than derived.
 
 Both are visible in one command:
 
@@ -48,31 +57,66 @@ which classifies the axiom set as `standard`, `self_contained`,
 exposes `sorryAx` through `#print axioms`; see the
 [tactic reference](https://lean-lang.org/doc/reference/latest/Tactic-Proofs/Tactic-Reference/).
 
-## Checklist before claiming "I checked this in Lean"
+## Checklist before claiming "I verified this in Lean"
 
-1. The goal is closed with a real proof term, not `sorry` — check
+1. The goal is closed with a real proof term, not `sorry` -- check
    `#print axioms` for `sorryAx`.
-2. The proof introduces no custom axioms — expect only `propext`,
+2. The proof introduces no custom axioms -- expect only `propext`,
    `Classical.choice`, `Quot.sound`.
-3. The solver output was *replayed*, not trusted — see the bridge notes above.
-4. The statement proved is the statement intended — back-translate, then check
+3. The solver output was *replayed*, not trusted -- see the table above.
+4. The statement proved is the statement intended -- back-translate, then check
    the back-translation against concrete instances rather than against the
    original prose.
-5. The trust base is small and inspectable — the Lean kernel plus whatever
+5. The trust base is small and inspectable -- the Lean kernel plus whatever
    was imported.
 
 `python3 -m auditor.cli checklist` prints the same five steps.
+
+## Sources
+
+- lean-auto: Yicheng Qian, Joshua Clune, Clark Barrett, Jeremy Avigad,
+  *"Lean-auto: An Interface between Lean 4 and Automated Theorem Provers"* --
+  [arXiv:2505.14929](https://arxiv.org/abs/2505.14929). Currently supports
+  proof reconstruction for native provers; for Z3 and CVC5 it marks a problem
+  solved while warning that it trusts the ATP's output.
+- lean-smt: Abdalrhman Mohamed, Tomaz Mascarenhas, Harun Khan, Haniel
+  Barbosa, Andrew Reynolds, Yicheng Qian, Cesare Tinelli, Clark Barrett,
+  *"lean-smt: An SMT tactic for discharging proof goals in Lean"* --
+  [arXiv:2505.15796](https://arxiv.org/html/2505.15796v1),
+  [github.com/ufmg-smite/lean-smt](https://github.com/ufmg-smite/lean-smt).
+  Reconstructs cvc5's CPC proofs into Lean proof terms; steps that cannot be
+  reconstructed are returned as subgoals.
 
 ## The auditability gradient
 
 The ordering principle this repository's reporting layer is built on:
 
-> a concrete **instance** → a formal **statement** → a proof **term**
+> a concrete **instance** -> a formal **statement** -> a proof **term**
 
 A user can judge "there is a refund over 100 that was approved" against their
-intent in about a second. They cannot judge `∀x. P(x) → Q(x)` against
+intent in about a second. They cannot judge `forall x. P(x) -> Q(x)` against
 intent, and they cannot judge a proof term at all. Wolfram Alpha's failure
 mode was not that its answer was wrong but that its audit line ("input
-interpretation") was possible-but-never-forced — an audit nobody can perform
+interpretation") was possible-but-never-forced -- an audit nobody can perform
 is decoration. So: show instances, never proof terms, and attach every
 question to a concrete case.
+
+## Bounded results are not proofs
+
+The stdlib engine in `auditor/` is a finite-domain model finder. Two
+consequences, both now enforced in its verdict names:
+
+1. **No counterexample is not validity.** `UNSAT(premises and not conclusion)`
+   over a k-element universe shows the claim holds in every model of size
+   <= k. A statement can hold in every small model and still fail on a
+   larger one. So the verdict is "no counterexample ... (a bounded result,
+   NOT a proof over unbounded domains)", never "valid".
+2. **No model is not contradiction.** Premises with no model of size k may
+   still be perfectly consistent -- a strict partial order with no maximum is
+   unsatisfiable over every finite domain and satisfiable over the naturals.
+   So the engine probes k+1 and k+2 before saying anything, and separates
+   "no model of size k" (nothing found up to k+2) from "universe too small"
+   (a model first appears at k+1).
+
+Both traps are implemented as examples:
+`examples/infinite_domain.json` and `examples/universe_too_small.json`.

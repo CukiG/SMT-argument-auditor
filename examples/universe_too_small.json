@@ -1,0 +1,106 @@
+{
+  "title": "The declared universe is too small to decide this reading",
+  "sorts": {
+    "s": {
+      "size": 2
+    }
+  },
+  "predicates": {
+    "P": [
+      "s"
+    ]
+  },
+  "readings": [
+    {
+      "name": "R1",
+      "text": "Three distinct actors are involved, but the spec declared two.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "There are at least three distinct actors.",
+          "formula": {
+            "k": "exists",
+            "sort": "s",
+            "var": "x",
+            "f": {
+              "k": "exists",
+              "sort": "s",
+              "var": "y",
+              "f": {
+                "k": "exists",
+                "sort": "s",
+                "var": "z",
+                "f": {
+                  "k": "and",
+                  "fs": [
+                    {
+                      "k": "not",
+                      "f": {
+                        "k": "eq",
+                        "a": {
+                          "k": "var",
+                          "name": "x"
+                        },
+                        "b": {
+                          "k": "var",
+                          "name": "y"
+                        }
+                      }
+                    },
+                    {
+                      "k": "not",
+                      "f": {
+                        "k": "eq",
+                        "a": {
+                          "k": "var",
+                          "name": "y"
+                        },
+                        "b": {
+                          "k": "var",
+                          "name": "z"
+                        }
+                      }
+                    },
+                    {
+                      "k": "not",
+                      "f": {
+                        "k": "eq",
+                        "a": {
+                          "k": "var",
+                          "name": "x"
+                        },
+                        "b": {
+                          "k": "var",
+                          "name": "z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every actor is covered.",
+        "formula": {
+          "k": "all",
+          "sort": "s",
+          "var": "x",
+          "f": {
+            "k": "atom",
+            "pred": "P",
+            "args": [
+              {
+                "k": "var",
+                "name": "x"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
