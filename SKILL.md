@@ -54,3 +54,31 @@ For divergence checking across competing readings, use "mode": "compare" with an
 - Put all (declare-sort ...), (declare-const ...), (declare-fun ...), and (define-fun ...) statements in declarations. Never put (assert ...) inside declarations.
 - Give every premise a short, human-readable id (e.g., p1_rule, p2_exception) so unsat_core outputs map straight back to prose.
 - If the tool returns SYNTAX_ERROR, fix the SMT-LIB2 expression and rerun before answering.
+
+
+## 5. Report by the auditability gradient, not by verdict
+
+`auditor/` adds the reporting layer. Its rule: **instance, then formal statement, then proof term** -- in that order, and never show a proof term.
+
+- Lead with the concrete case: the element that breaks the conclusion, rendered as a small world the user can judge.
+- Then the premise ledger: each premise in the user's own words, the assumptions the formalisation had to add, and the minimum sufficient premise set.
+- Then the verdict table, then the questions -- each question attached to its instance.
+
+If the readings disagree, the headline is "the reading decides the answer", not "invalid". One question with a concrete case attached beats three abstract objections.
+
+Four extra checks the reporting layer makes:
+
+1. **Vacuity** -- the premises may contradict each other, and contradictory premises prove anything.
+2. **Triviality** -- the conclusion may hold regardless of the premises, in which case the check carries no information.
+3. **Premise minimality** -- which premises do the work and which are decoration.
+4. **Gap attribution** -- when two readings disagree, which premise one has and the other lacks.
+
+## 6. Lean claims
+
+Before saying "I checked this in Lean", run the axiom audit on the output of `#print axioms`:
+
+```bash
+python3 -m auditor.cli axiom-check "'Foo' depends on axioms: [propext, sorryAx]"
+```
+
+`sorryAx` means the goal was never proved; a custom axiom means the statement was assumed. Either one makes "verified in Lean" false. `python3 -m auditor.cli checklist` prints the full five-step trust checklist, and `docs/lean-bridge-notes.md` explains why the SMT bridge itself introduces a new trusted artifact.

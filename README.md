@@ -93,3 +93,35 @@ Or package it as a `.zip` with `SKILL.md` at the archive root and upload it to a
 ## Origin
 
 This skill grew out of a multi-model conversation between the author and Claude, ChatGPT, and Gemini on formal verification, autoformalization, and what SMT solvers can and cannot audit in plain-language reasoning. The full log is preserved in [`docs/formal-verificators.md`](docs/formal-verificators.md); the four core protocols in `SKILL.md` — lazy divergence checks, non-vacuity enforcement, extensional audit, and knowing when to exit — trace directly to that discussion.
+
+
+## Zero-dependency fallback and a reporting layer
+
+```scripts/audit_smt.py``` is the primary engine, and Z3 over SMT-LIB2 is the stronger tool whenever it is installed. Two gaps remain, and `auditor/` closes them without adding a dependency:
+
+**It runs with nothing installed.** `auditor/` is stdlib-only: a Tseitin CNF encoder plus a small DPLL over a finite domain, with no `z3-solver` and no `fastmcp`. That matters in locked-down environments (no PyPI access, minimal containers, edge runtimes), where the Z3 path cannot run at all.
+
+**It decides what the user is shown.** An SMT verdict says *that* a claim fails. It does not say what to put in front of a person. The reporting layer is built on the *auditability gradient* -- a concrete instance is judgeable in a second, a formal statement is judgeable with effort, a proof term is not judgeable at all -- so instances come first and proof terms never appear.
+
+```bash
+cd auditor
+python3 -m auditor.cli audit examples/hidden_premise.json
+python3 tests/test_auditor.py      # 20 tests, incl. a brute-force cross-check
+```
+
+What it adds on top of the Z3 script:
+
+| addition | what it does |
+|---|---|
+| premise-ledger reporting | states each premise in the user's own words, lists the assumptions the formalisation had to add, and marks redundant premises |
+| minimum sufficient premise set | the premises that actually carry the conclusion, so "this holds because of p2" is visible rather than inferred |
+| assumption triage | tests candidate hidden premises: which is sufficient, which is superfluous, which is not enough on its own |
+| cross-reading gap attribution | when rival readings disagree, names the premise one reading has and the other lacks |
+| witness extraction | the element that breaks the conclusion, called out by name |
+| `trivial` verdict | the conclusion holds regardless of the premises, so the check carries no information |
+| Lean axiom audit | `sorryAx` and custom axioms -- the two ways a "verified in Lean" claim misleads |
+| a test suite | 20 tests, including a cross-check of the whole pipeline against exhaustive model enumeration |
+
+The two engines overlap deliberately. Use `scripts/audit_smt.py` for arithmetic, quantifiers, and anything beyond a finite propositional domain; use `auditor/` when installation is impossible, or when the deliverable is the report rather than the verdict.
+
+See [`docs/lean-bridge-notes.md`](docs/lean-bridge-notes.md) for the trust analysis of the Lean 4 SMT bridges and the checklist for claiming "I verified this in Lean".
