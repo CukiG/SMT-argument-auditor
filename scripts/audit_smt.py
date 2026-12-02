@@ -195,6 +195,12 @@ def _is_concrete_value(text: str) -> bool:
         return True
     if text.startswith("(- "):  # negative numeral
         return True
+    if text.startswith("(/ "):  # rational literal, e.g. (/ 1 2)
+        return True
+    if text.startswith("#"):  # bit-vector literal, e.g. #x0a or #b1010
+        return True
+    if text.startswith('"'):  # string literal
+        return True
     try:
         float(text)
         return True
