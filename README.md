@@ -10,6 +10,9 @@ An Agent Skill (`SKILL.md`) + Z3 SMT backend that gives LLMs an uncorrelated for
 - **Non-triviality probes** — flags uninterpreted sorts that the premises silently collapse to a one-element universe.
 - **Extensional scenario probes** — `ENTAILED` / `REFUTED` / `CONTINGENT` verdicts on user-supplied edge cases, instead of paraphrasing encodings back in English.
 - **Divergence detection** — audits 2+ competing formalizations of the same ambiguous claim and reports whether the ambiguity is load-bearing.
+- **Trivial-conclusion detection** — flags a conclusion that follows from the declarations alone, so the premises did no work and the check carries no information.
+- **Four-state assumption triage** — classifies candidate hidden premises as sufficient, unnecessary, insufficient alone, or (the important guard) contradicting the stated premises.
+- **Countermodel-anchored attribution** — when one reading has a counterexample and another rules it out, names the premise that does the ruling.
 
 ## Repository layout
 

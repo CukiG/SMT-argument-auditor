@@ -20,6 +20,16 @@ When a user's claim has 2–3 plausible readings (e.g., strict universal vs. exc
 - If status is `INCONSISTENT_PREMISES`, report the exact conflicting premise IDs from `unsat_core`. Do **not** evaluate the conclusion—contradictory premises prove anything vacuously.
 - If `forced_singleton_sorts` is non-empty, warn the user that the premises collapse an entity sort to a 1-element universe, which can make universal claims trivially true.
 
+### 2b. A Conclusion That Needs No Premises (`TRIVIAL_CONCLUSION`)
+Before reporting success, check whether the conclusion follows from the declarations alone -- `declarations` plus `(assert (not conclusion))`, with no premises in scope. If that is `UNSAT`, the status is `TRIVIAL_CONCLUSION`: the premises did no work, so the check says nothing about the argument. Report that, not "verified".
+
+### 2c. Candidate Assumptions Get a Four-State Triage
+When you offer candidate hidden premises (`candidate_assumptions`), each one is classified:
+- `CONTRADICTS_PREMISES` -- `Premises and a_i` is unsatisfiable. **The guard, and the most important state**: such an assumption would "prove" anything, so it must never be presented as a repair.
+- `SUFFICIENT` -- adding it makes the conclusion follow.
+- `INSUFFICIENT_ALONE` -- adding it is not enough on its own; the updated countermodel comes back with it.
+- `UNNECESSARY` -- the argument already holds without it.
+
 ### 3. Audit Translations Extensionally, Not by Paraphrase
 Do not merely paraphrase the SMT encoding back to the user in English (the same model blind spots corrupt both directions).
 - Supply 2–3 concrete `probes` (edge-case scenarios) in the solver payload.
@@ -50,6 +60,8 @@ EOF
 ```
 For divergence checking across competing readings, use "mode": "compare" with an "interpretations" array (each item containing label, declarations, premises, optional conclusion, and optional probes).
 
+Compare mode also returns a `pairs` array. For a pair where one reading has a counterexample and the other holds, it reports `added_in_b`, `modified_in_b`, and -- when the counterexample can be pinned -- `ruling_premise`: the premise of the surviving reading that rules that counterexample out. Use it to close the loop in one sentence: "the counterexample breaks Reading A, and Reading B rules it out specifically via premise p2."
+
 ## SMT-LIB2 Authoring Rules
 - Put all (declare-sort ...), (declare-const ...), (declare-fun ...), and (define-fun ...) statements in declarations. Never put (assert ...) inside declarations.
 - Give every premise a short, human-readable id (e.g., p1_rule, p2_exception) so unsat_core outputs map straight back to prose.
@@ -67,14 +79,14 @@ For divergence checking across competing readings, use "mode": "compare" with an
 If the readings disagree, the headline is "the reading decides the answer", not "invalid". One question with a concrete case attached beats three abstract objections.
 
 When reporting a candidate premise, use the four-state vocabulary:
-@@BT@@SUFFICIENT@@BT@@, @@BT@@UNNECESSARY@@BT@@, @@BT@@INSUFFICIENT_ALONE@@BT@@, and
-@@BT@@CONTRADICTS_PREMISES@@BT@@ -- the last one matters most, because an assumption
+`SUFFICIENT`, `UNNECESSARY`, `INSUFFICIENT_ALONE`, and
+`CONTRADICTS_PREMISES` -- the last one matters most, because an assumption
 that contradicts the stated premises would "prove" anything, and must never
 be presented as a fix.
 
 When one reading yields a counterexample and another rules it out, report the
 premise that does the ruling ("the counterexample system3 breaks R2, and R1
-rules it out specifically via premise p2"). Always carry @@BT@@bound_k@@BT@@ -- the
+rules it out specifically via premise p2"). Always carry `bound_k` -- the
 universe size that was actually checked.
 
 Four extra checks the reporting layer makes:
