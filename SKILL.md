@@ -1,0 +1,56 @@
+---
+name: smt-argument-auditor
+description: Audits natural-language claims, policy rules, and deductive arguments using an external Z3 SMT solver. Use when evaluating whether a conclusion follows from premises, checking rules for hidden contradictions, generating counterexamples, or resolving quantifier/scope ambiguities before answering.
+---
+
+# SMT Argument Auditor
+
+Use `scripts/audit_smt.py` (or the `audit_smt` / `compare_smt_interpretations` MCP tools) as an uncorrelated formal referee for plain-language reasoning. Never claim an argument is "formally verified" unless the solver script actually ran and returned a non-vacuous verdict.
+
+## Core Protocol
+
+### 1. Run Lazy Divergence Checks First (Avoid Friction)
+When a user's claim has 2–3 plausible readings (e.g., strict universal vs. exception-tolerant, inclusive vs. exclusive "or", narrow vs. wide quantifier scope):
+- Encode the competing readings and pass them to `compare_interpretations`.
+- **If all plausible interpretations yield the same verdict**, do not interrupt the user with formal pedantry—answer normally, optionally noting the check passed.
+- **If interpretations diverge** (e.g., Reading A is `VALID` and Reading B returns `INVALID_COUNTEREXAMPLE`), stop and ask one surgical question using the concrete counterexample.
+
+### 2. Never Trust Bare `UNSAT` (Non-Vacuity Is Mandatory)
+`audit_smt.py` automatically checks `SAT(Premises)` before checking `UNSAT(Premises ∧ ¬Conclusion)`.
+- If status is `INCONSISTENT_PREMISES`, report the exact conflicting premise IDs from `unsat_core`. Do **not** evaluate the conclusion—contradictory premises prove anything vacuously.
+- If `forced_singleton_sorts` is non-empty, warn the user that the premises collapse an entity sort to a 1-element universe, which can make universal claims trivially true.
+
+### 3. Audit Translations Extensionally, Not by Paraphrase
+Do not merely paraphrase the SMT encoding back to the user in English (the same model blind spots corrupt both directions).
+- Supply 2–3 concrete `probes` (edge-case scenarios) in the solver payload.
+- Present the solver's `ENTAILED` / `REFUTED` / `CONTINGENT` verdicts on those concrete scenarios:
+  > *"Under this formalization, Scenario A is forced true and Scenario B is ruled out. Does that match what you meant?"*
+
+### 4. Know When to Exit
+Everyday empirical, vague, or aesthetic claims do not compile cleanly. If formalization requires distorting the user's meaning, state which part was formalized (e.g., structural consistency) and explicitly flag empirical or normative premises as outside the solver's scope.
+
+## How to Invoke the Script
+
+Pipe JSON to stdin:
+```bash
+python3 scripts/audit_smt.py << 'EOF'
+{
+  "mode": "audit",
+  "declarations": "(declare-sort System 0) (declare-fun X (System) Bool) (declare-fun Y (System) Bool) (declare-const s1 System)",
+  "premises": [
+    {"id": "p1_universal", "smt": "(forall ((s System)) (=> (X s) (Y s)))"},
+    {"id": "p2_obs", "smt": "(X s1)"}
+  ],
+  "conclusion": {"id": "c1", "smt": "(Y s1)"},
+  "probes": [
+    {"id": "probe_no_X_has_Y", "smt": "(exists ((s System)) (and (not (X s)) (Y s)))"}
+  ]
+}
+EOF
+```
+For divergence checking across competing readings, use "mode": "compare" with an "interpretations" array (each item containing label, declarations, premises, optional conclusion, and optional probes).
+
+## SMT-LIB2 Authoring Rules
+- Put all (declare-sort ...), (declare-const ...), (declare-fun ...), and (define-fun ...) statements in declarations. Never put (assert ...) inside declarations.
+- Give every premise a short, human-readable id (e.g., p1_rule, p2_exception) so unsat_core outputs map straight back to prose.
+- If the tool returns SYNTAX_ERROR, fix the SMT-LIB2 expression and rerun before answering.

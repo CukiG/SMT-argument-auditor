@@ -1,0 +1,3 @@
+z3-solver>=4.12.0
+# Optional: only needed for scripts/mcp_server.py
+fastmcp>=2.0.0

@@ -1,2 +1,89 @@
-# SMT-argument-auditor
-Non-vacuous Z3 SMT argument auditor skill for AI assistants
+# smt-argument-auditor
+
+An Agent Skill (`SKILL.md`) + Z3 SMT backend that gives LLMs an uncorrelated formal referee for plain-language reasoning, contradiction detection, countermodels, and extensional scenario probing.
+
+## What it does
+
+- **Non-vacuous entailment audits** — checks `SAT(Premises)` before `UNSAT(Premises ∧ ¬Conclusion)`, so mutually contradictory premises can never "prove" an absurd conclusion.
+- **Minimal unsat core** — identifies exactly which premises carry the proof, and which are unused.
+- **Concrete countermodels** — when an argument is invalid, extracts a concrete satisfying assignment that refutes it.
+- **Non-triviality probes** — flags uninterpreted sorts that the premises silently collapse to a one-element universe.
+- **Extensional scenario probes** — `ENTAILED` / `REFUTED` / `CONTINGENT` verdicts on user-supplied edge cases, instead of paraphrasing encodings back in English.
+- **Divergence detection** — audits 2+ competing formalizations of the same ambiguous claim and reports whether the ambiguity is load-bearing.
+
+## Repository layout
+
+```text
+smt-argument-auditor/
+├── SKILL.md               # Agent Skills entry point (name, description, protocol)
+├── README.md
+├── requirements.txt
+└── scripts/
+    ├── audit_smt.py       # Z3 engine (JSON on stdin -> JSON verdict)
+    └── mcp_server.py      # Optional FastMCP wrapper
+```
+
+## Quick test
+
+Requires Python 3.10+ (the standalone `audit_smt.py` engine also works on 3.8+).
+
+```bash
+pip install -r requirements.txt
+python3 scripts/audit_smt.py --self-test
+```
+
+Expected: `"self_test_passed": true`.
+
+## Usage
+
+Pipe JSON to stdin:
+
+```bash
+python3 scripts/audit_smt.py << 'EOF'
+{
+  "mode": "audit",
+  "declarations": "(declare-sort System 0) (declare-fun X (System) Bool) (declare-fun Y (System) Bool) (declare-const s1 System)",
+  "premises": [
+    {"id": "p1_universal", "smt": "(forall ((s System)) (=> (X s) (Y s)))"},
+    {"id": "p2_obs", "smt": "(X s1)"}
+  ],
+  "conclusion": {"id": "c1", "smt": "(Y s1)"},
+  "probes": [
+    {"id": "probe_no_X_has_Y", "smt": "(exists ((s System)) (and (not (X s)) (Y s)))"}
+  ]
+}
+EOF
+```
+
+Use `"mode": "compare"` with an `"interpretations"` array to check competing readings of the same claim for load-bearing divergence. See `SKILL.md` for the full protocol and SMT-LIB2 authoring rules.
+
+## Optional MCP server
+
+```bash
+pip install z3-solver fastmcp
+python3 scripts/mcp_server.py
+```
+
+Point any MCP client (stdio transport) at the script:
+
+```json
+{
+  "mcpServers": {
+    "smt-auditor": {
+      "command": "python3",
+      "args": ["/ABS/PATH/TO/smt-argument-auditor/scripts/mcp_server.py"]
+    }
+  }
+}
+```
+
+This exposes the `audit_smt` and `compare_smt_interpretations` tools.
+
+## Installing as a skill
+
+Drop this folder into your agent's skills directory, e.g.:
+
+- Claude Code: `.claude/skills/smt-argument-auditor/`
+- Codex CLI: `.codex/skills/smt-argument-auditor/`
+
+Or package it as a `.zip` with `SKILL.md` at the archive root and upload it to apps that accept uploaded skills.
