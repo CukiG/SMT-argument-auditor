@@ -18,6 +18,8 @@ smt-argument-auditor/
 ├── SKILL.md               # Agent Skills entry point (name, description, protocol)
 ├── README.md
 ├── requirements.txt
+├── docs/
+│   └── formal-verificators.md  # Origin conversation that led to this skill
 └── scripts/
     ├── audit_smt.py       # Z3 engine (JSON on stdin -> JSON verdict)
     └── mcp_server.py      # Optional FastMCP wrapper
@@ -87,3 +89,7 @@ Drop this folder into your agent's skills directory, e.g.:
 - Codex CLI: `.codex/skills/smt-argument-auditor/`
 
 Or package it as a `.zip` with `SKILL.md` at the archive root and upload it to apps that accept uploaded skills.
+
+## Origin
+
+This skill grew out of a multi-model conversation between the author and Claude, ChatGPT, and Gemini on formal verification, autoformalization, and what SMT solvers can and cannot audit in plain-language reasoning. The full log is preserved in [`docs/formal-verificators.md`](docs/formal-verificators.md); the four core protocols in `SKILL.md` — lazy divergence checks, non-vacuity enforcement, extensional audit, and knowing when to exit — trace directly to that discussion.
