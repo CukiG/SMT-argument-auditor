@@ -81,10 +81,183 @@ def _serialize_model(model: z3.ModelRef) -> dict[str, Any]:
     return {"assignments": assignments, "universes": universes}
 
 
+def _conclusion_alone_is_valid(
+    declarations: str, conclusion_smt: str, timeout_ms: int
+) -> bool | None:
+    """Is the conclusion entailed by the declarations alone, with no premises?
+
+    A separate context is used on purpose: the question is about the
+    declarations, not the premises, so the premises must not be in scope.
+    Returns None when the solver cannot decide.
+    """
+    script = "\n".join(
+        [declarations, f"(assert (not {_unwrap_assert(conclusion_smt)}))"]
+    )
+    ctx = z3.Context()
+    try:
+        parsed = z3.parse_smt2_string(script, ctx=ctx)
+    except z3.Z3Exception:
+        return None
+    if not parsed:
+        return None
+    solver = z3.Solver(ctx=ctx)
+    solver.set("timeout", timeout_ms)
+    solver.add(parsed[0])
+    status = solver.check()
+    if status == z3.unsat:
+        return True
+    if status == z3.sat:
+        return False
+    return None
+
+
+def _assumption_triage(
+    solver: Any,
+    candidates: list[dict[str, Any]],
+    candidate_exprs: list[Any],
+    conc_expr: Any,
+    already_valid: bool,
+) -> list[dict[str, Any]]:
+    """Four-state triage of candidate assumptions.
+
+    The guard comes first: an assumption that contradicts the stated premises
+    makes them unsatisfiable, and unsatisfiable premises "prove" anything.
+    Such an assumption is never a repair, and must never be reported as one.
+    """
+    triage: list[dict[str, Any]] = []
+    for idx, (cand, expr) in enumerate(zip(candidates, candidate_exprs)):
+        cid = str(cand.get("id") or f"candidate_{idx + 1}")
+
+        # 1. CONTRADICTS_PREMISES -- the guard
+        solver.push()
+        solver.add(expr)
+        conflict = solver.check()
+        solver.pop()
+        if conflict == z3.unsat:
+            triage.append(
+                {
+                    "id": cid,
+                    "state": "CONTRADICTS_PREMISES",
+                    "note": "adding it makes the premises unsatisfiable, so it would 'prove' anything",
+                }
+            )
+            continue
+
+        # 4. UNNECESSARY -- the argument already holds without it
+        if already_valid:
+            triage.append(
+                {
+                    "id": cid,
+                    "state": "UNNECESSARY",
+                    "note": "the conclusion already follows without it",
+                }
+            )
+            continue
+
+        # 2 / 3. SUFFICIENT or INSUFFICIENT_ALONE
+        solver.push()
+        solver.add(expr)
+        solver.add(z3.Not(conc_expr))
+        with_cand = solver.check()
+        countermodel = _serialize_model(solver.model()) if with_cand == z3.sat else None
+        solver.pop()
+        if with_cand == z3.unsat:
+            triage.append(
+                {
+                    "id": cid,
+                    "state": "SUFFICIENT",
+                    "note": "adding it makes the conclusion follow",
+                }
+            )
+        elif with_cand == z3.sat:
+            entry = {
+                "id": cid,
+                "state": "INSUFFICIENT_ALONE",
+                "note": "adding it is not enough on its own",
+            }
+            if countermodel:
+                entry["countermodel"] = countermodel
+            triage.append(entry)
+        else:
+            triage.append(
+                {
+                    "id": cid,
+                    "state": "UNKNOWN",
+                    "note": "the solver could not decide",
+                }
+            )
+    return triage
+
+
+def _countermodel_assertions(model: Any) -> tuple[list[str], bool]:
+    """SMT-LIB2 assertions pinning a countermodel, plus whether it was fully pinned.
+
+    Constants are pinned directly; a function over a finite sort is pinned on
+    that sort's universe.  A function over an infinite sort is not fully
+    determined by the model, so the countermodel is reported as partially
+    pinned and cross-reading attribution declines to guess.
+    """
+    out: list[str] = []
+    fully = True
+    for decl in model.decls():
+        name = decl.name()
+        if name.startswith("__track_") or name.startswith("__nt_"):
+            continue
+        if decl.arity() == 0:
+            out.append(f"(= {name} {model[decl].sexpr()})")
+            continue
+        dom = decl.domain(0)
+        try:
+            universe = list(model.get_universe(dom))
+        except z3.Z3Exception:
+            universe = []
+        if not universe:
+            fully = False
+            continue
+        for elem in universe:
+            val = model.eval(decl(elem))
+            out.append(f"(= ({name} {elem}) {val.sexpr()})")
+    return out, fully
+
+
+def _premise_excluded_by_countermodel(
+    declarations: str, countermodel_assertions: list[str], premise_smt: str
+) -> bool | None:
+    """Is this premise impossible in the other reading's countermodel?
+
+    A fresh context per check: the countermodel is expressed as text, so the
+    two readings never have to share symbols.
+    """
+    script = "\n".join(
+        [
+            declarations,
+            *countermodel_assertions,
+            f"(assert {_unwrap_assert(premise_smt)})",
+        ]
+    )
+    ctx = z3.Context()
+    try:
+        parsed = z3.parse_smt2_string(script, ctx=ctx)
+    except z3.Z3Exception:
+        return None
+    if not parsed:
+        return None
+    solver = z3.Solver(ctx=ctx)
+    solver.set("timeout", 2000)
+    solver.add(parsed[0])
+    status = solver.check()
+    if status == z3.unsat:
+        return True
+    if status == z3.sat:
+        return False
+    return None
+
+
 def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
     """Audit a single formalization of premises, optional conclusion, and probes."""
     declarations = (payload.get("declarations") or "").strip()
     premises = payload.get("premises") or []
+    candidates = payload.get("candidate_assumptions") or []
     conclusion = payload.get("conclusion")
     probes = payload.get("probes") or []
     timeout_ms = int(payload.get("timeout_ms", 5000))
@@ -125,6 +298,9 @@ def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
 
     assert_blocks.extend(nt_asserts)
 
+    for cand in candidates:
+        assert_blocks.append(f"(assert {_unwrap_assert(cand['smt'])})")
+
     full_script = "\n".join(
         [declarations, *nt_decls, *assert_blocks]
     )
@@ -147,7 +323,8 @@ def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
     n_p = len(premises)
     n_c = 1 if has_conc else 0
     n_pr = len(probes)
-    expected_len = n_p + n_c + n_pr + len(nt_asserts)
+    n_cand = len(candidates)
+    expected_len = n_p + n_c + n_pr + len(nt_asserts) + n_cand
 
     if len(parsed) != expected_len:
         return {
@@ -159,6 +336,9 @@ def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
     conc_expr = parsed[n_p] if has_conc else None
     probe_exprs = [parsed[n_p + n_c + i] for i in range(n_pr)]
     nt_exprs = [parsed[n_p + n_c + n_pr + i] for i in range(len(nt_asserts))]
+    candidate_exprs = [
+        parsed[n_p + n_c + n_pr + len(nt_asserts) + i] for i in range(n_cand)
+    ]
 
     solver = z3.Solver(ctx=ctx)
     solver.set(unsat_core=True)
@@ -189,6 +369,16 @@ def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
     baseline_model = _serialize_model(solver.model())
+
+    # Guardrail 2: is the conclusion entailed by the declarations alone?
+    # Only asked once the premises are known to be satisfiable, and only
+    # reported when the solver actually decided.
+    trivial_conclusion = False
+    if has_conc:
+        _trivial = _conclusion_alone_is_valid(
+            declarations, conclusion["smt"], timeout_ms
+        )
+        trivial_conclusion = _trivial is True
 
     # Guardrail 2: Non-trivial universe check for uninterpreted sorts
     forced_singleton_sorts: list[str] = []
@@ -239,8 +429,59 @@ def audit_claim(payload: dict[str, Any]) -> dict[str, Any]:
     solver.push()
     solver.assert_and_track(z3.Not(conc_expr), conc_tracker)
     entail_status = solver.check()
+    already_valid = entail_status == z3.unsat
 
     if entail_status == z3.unsat:
+        used_premises = [
+            track_to_id[str(t)] for t in solver.unsat_core() if str(t) in track_to_id
+        ]
+        solver.pop()
+        triage = _assumption_triage(
+            solver, candidates, candidate_exprs, conc_expr, already_valid
+        )
+        if trivial_conclusion:
+            result.update(
+                {
+                    "status": "TRIVIAL_CONCLUSION",
+                    "message": "The conclusion follows from the declarations alone; the premises did no work.",
+                }
+            )
+        else:
+            result.update(
+                {
+                    "status": "VALID",
+                    "minimal_sufficient_premises": used_premises,
+                    "unused_premises": [
+                        str(p.get("id"))
+                        for p in premises
+                        if str(p.get("id")) not in used_premises
+                    ],
+                }
+            )
+        if triage:
+            result["assumption_triage"] = triage
+        return result
+
+    if entail_status == z3.sat:
+        raw_model = solver.model()
+        countermodel = _serialize_model(raw_model)
+        cm_assertions, cm_fully_pinned = _countermodel_assertions(raw_model)
+        solver.pop()
+        triage = _assumption_triage(
+            solver, candidates, candidate_exprs, conc_expr, already_valid
+        )
+        result.update(
+            {
+                "status": "INVALID_COUNTEREXAMPLE",
+                "countermodel": countermodel,
+            }
+        )
+        if triage:
+            result["assumption_triage"] = triage
+        if cm_fully_pinned and cm_assertions:
+            result["countermodel_assertions"] = cm_assertions
+            result["countermodel_fully_pinned"] = True
+        return result
         used_premises = [
             track_to_id[str(t)] for t in solver.unsat_core() if str(t) in track_to_id
         ]
@@ -295,11 +536,65 @@ def compare_interpretations(payload: dict[str, Any]) -> dict[str, Any]:
         statuses.add(res["status"])
         outcomes.append({"label": label, **res})
 
+    # Pairwise attribution: which premise of the surviving reading rules out
+    # the other reading's counterexample?
+    pairs: list[dict[str, Any]] = []
+    for i in range(len(interpretations)):
+        for j in range(len(interpretations)):
+            if i == j:
+                continue
+            a = interpretations[i]
+            b = interpretations[j]
+            oa = outcomes[i]
+            ob = outcomes[j]
+            ids_a = {str(p.get("id")): p for p in (a.get("premises") or [])}
+            ids_b = {str(p.get("id")): p for p in (b.get("premises") or [])}
+            added_in_b = sorted(set(ids_b) - set(ids_a))
+            modified_in_b = sorted(
+                pid
+                for pid in set(ids_a) & set(ids_b)
+                if ids_a[pid].get("smt") != ids_b[pid].get("smt")
+            )
+            ruling_premise = None
+            ruling_note = None
+            if (
+                oa.get("status") == "INVALID_COUNTEREXAMPLE"
+                and ob.get("status") in ("VALID", "TRIVIAL_CONCLUSION")
+                and oa.get("countermodel_assertions")
+            ):
+                for p in (b.get("premises") or []):
+                    excluded = _premise_excluded_by_countermodel(
+                        b.get("declarations") or "",
+                        oa["countermodel_assertions"],
+                        p.get("smt") or "",
+                    )
+                    if excluded:
+                        ruling_premise = str(p.get("id"))
+                        ruling_note = (
+                            "The counterexample to %s is ruled out by %s specifically via "
+                            "premise %s (that premise is false in the counterexample)."
+                            % (oa.get("label"), ob.get("label"), ruling_premise)
+                        )
+                        break
+            pairs.append(
+                {
+                    "a": oa.get("label"),
+                    "b": ob.get("label"),
+                    "a_status": oa.get("status"),
+                    "b_status": ob.get("status"),
+                    "added_in_b": added_in_b,
+                    "modified_in_b": modified_in_b,
+                    "ruling_premise": ruling_premise,
+                    "ruling_note": ruling_note,
+                }
+            )
+
     return {
         "mode": "compare",
         "divergence_detected": len(statuses) > 1,
         "distinct_statuses": sorted(statuses),
         "results": outcomes,
+        "pairs": pairs,
     }
 
 
@@ -363,6 +658,72 @@ def run_self_test() -> dict[str, Any]:
         }
     )
 
+    # Test 4: TRIVIAL_CONCLUSION -- the conclusion follows from the declarations
+    # alone, so the premises did no work.
+    t4 = audit_claim(
+        {
+            "declarations": "(declare-sort S 0) (declare-fun A (S) Bool) (declare-const x S)",
+            "premises": [{"id": "p1_obs", "smt": "(A x)"}],
+            "conclusion": {
+                "id": "c_reflexive",
+                "smt": "(forall ((s S)) (=> (A s) (A s)))",
+            },
+        }
+    )
+
+    # Test 5: four-state assumption triage
+    t5_invalid = audit_claim(
+        {
+            "declarations": "(declare-const flag Bool) (declare-const other Bool)",
+            "premises": [{"id": "p1_rule", "smt": "(or (= flag true) (= other true))"}],
+            "conclusion": {"id": "c_flag", "smt": "(= flag true)"},
+            "candidate_assumptions": [
+                {"id": "a_sufficient", "smt": "(= flag true)"},
+                {"id": "a_insufficient", "smt": "(= other true)"},
+                {"id": "a_contradicts", "smt": "(and (= flag false) (= other false))"},
+            ],
+        }
+    )
+    t5_valid = audit_claim(
+        {
+            "declarations": "(declare-const flag Bool)",
+            "premises": [{"id": "p1_rule", "smt": "(= flag true)"}],
+            "conclusion": {"id": "c_flag", "smt": "(= flag true)"},
+            "candidate_assumptions": [{"id": "a_extra", "smt": "(= other true)"}],
+        }
+    )
+    t5_states = {
+        c["state"] for c in (t5_invalid.get("assumption_triage") or [])
+    }
+    t5_valid_states = {
+        c["state"] for c in (t5_valid.get("assumption_triage") or [])
+    }
+
+    # Test 6: countermodel-anchored cross-reading attribution
+    t6 = compare_interpretations(
+        {
+            "interpretations": [
+                {
+                    "label": "flag_implies_other",
+                    "declarations": "(declare-const flag Bool) (declare-const other Bool)",
+                    "premises": [{"id": "p1_rule", "smt": "(= flag true)"}],
+                    "conclusion": {"id": "c_other", "smt": "(= other true)"},
+                },
+                {
+                    "label": "other_is_itself",
+                    "declarations": "(declare-const flag Bool) (declare-const other Bool)",
+                    "premises": [{"id": "p2_rule", "smt": "(= other true)"}],
+                    "conclusion": {"id": "c_other", "smt": "(= other true)"},
+                },
+            ]
+        }
+    )
+    t6_ruling = [
+        p.get("ruling_premise")
+        for p in (t6.get("pairs") or [])
+        if p.get("ruling_premise")
+    ]
+
     passed = (
         t1["status"] == "INCONSISTENT_PREMISES"
         and set(t1["unsat_core"]) == {"p1_all_A_are_B", "p2_x_is_A", "p3_x_not_B"}
@@ -370,6 +731,12 @@ def run_self_test() -> dict[str, Any]:
         and t2["probes"]["exists_Y"] == "ENTAILED"
         and t2["probes"]["exists_X_not_Y"] == "CONTINGENT"
         and t3["divergence_detected"] is True
+        and t4["status"] == "TRIVIAL_CONCLUSION"
+        and "SUFFICIENT" in t5_states
+        and "INSUFFICIENT_ALONE" in t5_states
+        and "CONTRADICTS_PREMISES" in t5_states
+        and "UNNECESSARY" in t5_valid_states
+        and "p2_rule" in t6_ruling
     )
 
     return {
@@ -377,6 +744,9 @@ def run_self_test() -> dict[str, Any]:
         "test_1_vacuity_guard": t1,
         "test_2_counterexample_and_probes": t2,
         "test_3_divergence_tripwire": t3,
+        "test_4_trivial_conclusion": t4,
+        "test_5_assumption_triage": {"invalid_reading": t5_invalid, "valid_reading": t5_valid},
+        "test_6_countermodel_attribution": t6,
     }
 
 

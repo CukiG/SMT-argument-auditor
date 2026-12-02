@@ -20,6 +20,16 @@ When a user's claim has 2–3 plausible readings (e.g., strict universal vs. exc
 - If status is `INCONSISTENT_PREMISES`, report the exact conflicting premise IDs from `unsat_core`. Do **not** evaluate the conclusion—contradictory premises prove anything vacuously.
 - If `forced_singleton_sorts` is non-empty, warn the user that the premises collapse an entity sort to a 1-element universe, which can make universal claims trivially true.
 
+### 2b. A Conclusion That Needs No Premises (@@BT@@TRIVIAL_CONCLUSION@@BT@@)
+Before reporting success, check whether the conclusion follows from the declarations alone -- `declarations` plus `(assert (not conclusion))`, with no premises in scope. If that is `UNSAT`, the status is `TRIVIAL_CONCLUSION@@BT@@: the premises did no work, so the check says nothing about the argument. Report that, not "verified".
+
+### 2c. Candidate Assumptions Get a Four-State Triage
+When you offer candidate hidden premises (`candidate_assumptions`), each one is classified:
+- `CONTRADICTS_PREMISES` -- `Premises and a_i` is unsatisfiable. **The guard, and the most important state**: such an assumption would "prove" anything, so it must never be presented as a repair.
+- `SUFFICIENT` -- adding it makes the conclusion follow.
+- `INSUFFICIENT_ALONE` -- adding it is not enough on its own; the updated countermodel comes back with it.
+- `UNNECESSARY` -- the argument already holds without it.
+
 ### 3. Audit Translations Extensionally, Not by Paraphrase
 Do not merely paraphrase the SMT encoding back to the user in English (the same model blind spots corrupt both directions).
 - Supply 2–3 concrete `probes` (edge-case scenarios) in the solver payload.
@@ -49,6 +59,8 @@ python3 scripts/audit_smt.py << 'EOF'
 EOF
 ```
 For divergence checking across competing readings, use "mode": "compare" with an "interpretations" array (each item containing label, declarations, premises, optional conclusion, and optional probes).
+
+Compare mode also returns a `pairs` array. For a pair where one reading has a counterexample and the other holds, it reports `added_in_b`, `modified_in_b`, and -- when the counterexample can be pinned -- `ruling_premise`: the premise of the surviving reading that rules that counterexample out. Use it to close the loop in one sentence: "the counterexample breaks Reading A, and Reading B rules it out specifically via premise p2."
 
 ## SMT-LIB2 Authoring Rules
 - Put all (declare-sort ...), (declare-const ...), (declare-fun ...), and (define-fun ...) statements in declarations. Never put (assert ...) inside declarations.
