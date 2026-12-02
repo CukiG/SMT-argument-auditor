@@ -95,7 +95,7 @@ Or package it as a `.zip` with `SKILL.md` at the archive root and upload it to a
 
 ## Origin
 
-This skill grew out of a multi-model conversation between the author and Claude, ChatGPT, and Gemini on formal verification, autoformalization, and what SMT solvers can and cannot audit in plain-language reasoning. The full log is preserved in [`docs/formal-verificators.md`](docs/formal-verificators.md); the four core protocols in `SKILL.md` — lazy divergence checks, non-vacuity enforcement, extensional audit, and knowing when to exit — trace directly to that discussion.
+This skill grew out of a multi-model conversation between the Nicholas Family (aka Cuki) and Claude Sonnet 5.5, ChatGPT, Gemini 4 Hydrogen, GLM-5.3, and Mavis (MiniMax-M3.1-Flash, aka MCode) on formal verification, autoformalization, and what SMT solvers can and cannot audit in plain-language reasoning. The full log is preserved in [`docs/formal-verificators.md`](docs/formal-verificators.md); the four core protocols in `SKILL.md` — lazy divergence checks, non-vacuity enforcement, extensional audit, and knowing when to exit — trace directly to that discussion.
 
 
 ## Zero-dependency fallback and a reporting layer
