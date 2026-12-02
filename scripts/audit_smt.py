@@ -253,15 +253,15 @@ def _countermodel_assertions(model: Any) -> tuple[list[str], bool]:
         if not entries:
             fully = False
             continue
-        default = None
+        # z3's FuncInterp.as_list() is [entry_0, ..., default], where each
+        # entry is [arg_1, ..., arg_n, value].
+        default = entries[-1]
         cases: list[tuple[list[Any], Any]] = []
-        for entry in entries:
+        for entry in entries[:-1]:
             args = list(entry[:-1])
             val = entry[-1]
             if args:
                 cases.append((args, val))
-            else:
-                default = val
         if default is None:
             fully = False
             continue
