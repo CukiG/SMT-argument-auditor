@@ -1,0 +1,81 @@
+{
+  "title": "Supplier certification: a premise set that contradicts itself",
+  "sorts": {
+    "supplier": {
+      "size": 2
+    }
+  },
+  "predicates": {
+    "certified": [
+      "supplier"
+    ]
+  },
+  "readings": [
+    {
+      "name": "R1",
+      "text": "All suppliers are certified, and at least one supplier is not certified.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "Every supplier is certified.",
+          "formula": {
+            "k": "all",
+            "sort": "supplier",
+            "var": "x",
+            "f": {
+              "k": "atom",
+              "pred": "certified",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "p2",
+          "text": "Some supplier is not certified.",
+          "formula": {
+            "k": "exists",
+            "sort": "supplier",
+            "var": "x",
+            "f": {
+              "k": "not",
+              "f": {
+                "k": "atom",
+                "pred": "certified",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every supplier is certified.",
+        "formula": {
+          "k": "all",
+          "sort": "supplier",
+          "var": "x",
+          "f": {
+            "k": "atom",
+            "pred": "certified",
+            "args": [
+              {
+                "k": "var",
+                "name": "x"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

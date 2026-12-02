@@ -1,0 +1,228 @@
+{
+  "title": "Certification chain: certified -> audited -> logged",
+  "sorts": {
+    "system": {
+      "size": 3
+    }
+  },
+  "predicates": {
+    "certified": [
+      "system"
+    ],
+    "audited": [
+      "system"
+    ],
+    "logged": [
+      "system"
+    ],
+    "reviewed": [
+      "system"
+    ]
+  },
+  "readings": [
+    {
+      "name": "R1",
+      "text": "Literal reading: every certified system is audited, and every audited system is logged.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "Every certified system is audited.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "certified",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "audited",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p2",
+          "text": "Every audited system is logged.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "audited",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "logged",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every certified system is logged.",
+        "formula": {
+          "k": "all",
+          "sort": "system",
+          "var": "x",
+          "f": {
+            "k": "implies",
+            "a": {
+              "k": "atom",
+              "pred": "certified",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            },
+            "b": {
+              "k": "atom",
+              "pred": "logged",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "R2",
+      "text": "The reading where the audit trail is a review record, not a log entry.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "Every certified system is audited.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "certified",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "audited",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p2",
+          "text": "Every audited system is reviewed.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "audited",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "reviewed",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every certified system is logged.",
+        "formula": {
+          "k": "all",
+          "sort": "system",
+          "var": "x",
+          "f": {
+            "k": "implies",
+            "a": {
+              "k": "atom",
+              "pred": "certified",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            },
+            "b": {
+              "k": "atom",
+              "pred": "logged",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

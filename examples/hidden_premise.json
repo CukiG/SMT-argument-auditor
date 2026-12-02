@@ -1,0 +1,230 @@
+{
+  "title": "Every system with property X also has property Y",
+  "sorts": {
+    "system": {
+      "size": 3
+    }
+  },
+  "predicates": {
+    "X": [
+      "system"
+    ],
+    "Y": [
+      "system"
+    ],
+    "registered": [
+      "system"
+    ]
+  },
+  "readings": [
+    {
+      "name": "R1-as-stated",
+      "text": "As stated: X-systems are in the catalogue, and the conclusion is that X-systems have Y.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "Every system with property X is registered in the catalogue.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "X",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "registered",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every system with property X also has property Y.",
+        "formula": {
+          "k": "all",
+          "sort": "system",
+          "var": "x",
+          "f": {
+            "k": "implies",
+            "a": {
+              "k": "atom",
+              "pred": "X",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            },
+            "b": {
+              "k": "atom",
+              "pred": "Y",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "candidate_assumptions": [
+        {
+          "id": "a1",
+          "text": "Every registered system has property Y.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "registered",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "Y",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "assumptions_added": [
+        "'catalogue' is exhaustive for X-systems, and 'property' is applied consistently"
+      ]
+    },
+    {
+      "name": "R2-with-recovered-premise",
+      "text": "The reading that restores the premise the argument actually needed.",
+      "premises": [
+        {
+          "id": "p1",
+          "text": "Every system with property X is registered in the catalogue.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "X",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "registered",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p2",
+          "text": "Every registered system has property Y.",
+          "formula": {
+            "k": "all",
+            "sort": "system",
+            "var": "x",
+            "f": {
+              "k": "implies",
+              "a": {
+                "k": "atom",
+                "pred": "registered",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              },
+              "b": {
+                "k": "atom",
+                "pred": "Y",
+                "args": [
+                  {
+                    "k": "var",
+                    "name": "x"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "conclusion": {
+        "id": "c1",
+        "text": "Every system with property X also has property Y.",
+        "formula": {
+          "k": "all",
+          "sort": "system",
+          "var": "x",
+          "f": {
+            "k": "implies",
+            "a": {
+              "k": "atom",
+              "pred": "X",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            },
+            "b": {
+              "k": "atom",
+              "pred": "Y",
+              "args": [
+                {
+                  "k": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
